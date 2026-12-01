@@ -43,7 +43,7 @@ async function showServices(ctx:any,l:Language):Promise<void>{
  if(databaseReady()){try{list=await listServices();}catch(e){console.error("services",e);}}
  else list=Object.entries(serviceDefaults).map(([slug,v],i)=>({slug,title_en:v.en,title_am:v.am,sort_order:i}));
  if(!list.length){await ctx.reply(l==="am"?"አሁን ንቁ አገልግሎት የለም።":"No active services are available right now.");return;}
- const rows=list.map(s=>[{text:l==="am"?(s.title_am||s.title_en):(s.title_en||s.slug),callback_data:"service:"+s.slug,style:"primary" as const}]);
+ const rows: any[] = list.map(s=>[{text:l==="am"?(s.title_am||s.title_en):(s.title_en||s.slug),callback_data:"service:"+s.slug,style:"primary" as const}]);
  rows.push([{text:l==="am"?"🏠 ዋና ምናሌ":"🏠 Main menu",callback_data:"menu:home"}]);
  await ctx.reply(t(l,"services"),{reply_markup:{inline_keyboard:rows} as any,parse_mode:"Markdown"});
 }
