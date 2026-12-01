@@ -11,6 +11,6 @@ export default function handler(_req: IncomingMessage, res: ServerResponse): voi
     botConfigured,
     databaseConfigured,
     adminConfigured: Boolean(process.env.ADMIN_TELEGRAM_IDS?.trim()),
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
   }));
 }

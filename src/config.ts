@@ -6,7 +6,7 @@ const required = (name: string): string => {
 
 const webhookSecret = required("TELEGRAM_WEBHOOK_SECRET");
 if (!/^[A-Za-z0-9_-]{32,256}$/.test(webhookSecret)) {
-  throw new Error("TELEGRAM_WEBHOOK_SECRET must be 32–256 characters using letters, numbers, _ or -.");
+  throw new Error("TELEGRAM_WEBHOOK_SECRET must be 32–256 characters using only letters, numbers, _ or -.");
 }
 
 export const config = {
@@ -14,13 +14,15 @@ export const config = {
   webhookSecret,
   appUrl: process.env.APP_URL?.trim().replace(/\/$/, "") ?? "",
   adminIds: (process.env.ADMIN_TELEGRAM_IDS ?? "")
-    .split(",").map((v) => Number(v.trim()))
-    .filter((v) => Number.isSafeInteger(v) && v > 0),
+    .split(",")
+    .map((value) => Number(value.trim()))
+    .filter((value) => Number.isSafeInteger(value) && value > 0),
   supabaseUrl: process.env.SUPABASE_URL?.trim() ?? "",
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "",
   openAiApiKey: process.env.OPENAI_API_KEY?.trim() ?? "",
   openAiModel: process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini",
   supportUsername: process.env.SUPPORT_USERNAME?.trim().replace(/^@/, "") ?? "",
-  websiteUrl: process.env.WEBSITE_URL?.trim() ?? ""
+  websiteUrl: process.env.WEBSITE_URL?.trim() ?? "",
 };
+
 export const hasDatabase = Boolean(config.supabaseUrl && config.supabaseServiceRoleKey);

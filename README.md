@@ -18,7 +18,7 @@ A bilingual (Amharic/English) Telegram bot for the AK Develop portfolio and serv
 
 ## 1. Create the Supabase schema
 
-Run `supabase/migrations/202612010001_initial_schema.sql` only in a dedicated AK Develop Supabase project. Do not apply it to the existing Zentro database. The bot needs the service-role key at runtime because all database access happens server-side. **Never put `SUPABASE_SERVICE_ROLE_KEY` in website browser code.**
+Run `supabase/migrations/202612010001_initial_schema.sql` in the Supabase SQL Editor. The bot needs the service-role key at runtime because all database access happens server-side. **Never put `SUPABASE_SERVICE_ROLE_KEY` in website browser code.**
 
 The same tables can support the existing AK Develop website later. Website checkout/order forms should call a server-side API or Supabase Edge Function, not the service-role key from the browser.
 
@@ -27,9 +27,9 @@ The same tables can support the existing AK Develop website later. Website check
 Copy `.env.example` to `.env.local` for local development or add these values in Vercel → Project → Settings → Environment Variables:
 
 - `BOT_TOKEN` — BotFather token (secret; never commit it).
-- `TELEGRAM_WEBHOOK_SECRET` — already generated and stored in the linked Vercel project; for local development, pull it from Vercel with the CLI.
+- `TELEGRAM_WEBHOOK_SECRET` — random secret of at least 32 characters.
 - `ADMIN_TELEGRAM_IDS` — comma-separated Telegram numeric IDs. Start the bot and send `/myid` to obtain an ID.
-- `APP_URL` — already set to the production Vercel domain for all environments.
+- `APP_URL` — deployed HTTPS origin, e.g. `https://your-project.vercel.app`.
 - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` — Supabase project values.
 - Optional `OPENAI_API_KEY`, `OPENAI_MODEL`, `SUPPORT_USERNAME`, `WEBSITE_URL`.
 
@@ -37,18 +37,19 @@ Keep all keys in environment variables. Do not paste them into source files, Git
 
 ## 3. Deploy to Vercel
 
-The repository is already linked to the Vercel project `ak-dev-telegram-bot`, with automatic production deployments from `main`. Node.js 22.x is pinned. Add the missing secret values to Vercel before activating the bot.
+Import this repository into Vercel, select the project root, add the environment variables for Production (and Preview if needed), then deploy. Node.js 20+ is required.
 
 After deployment, run locally with the same production environment values:
 
 ```bash
 npm install
+# Link this folder to the Vercel project, then pull its environment variables:
 vercel link
 vercel env pull .env.local
 npm run set:webhook
 ```
 
-The script reads `.env.local` and calls Telegram `setWebhook` for `https://ak-dev-telegram-bot.vercel.app/api/telegram`. Re-run it whenever the public deployment URL or webhook secret changes. Verify `https://ak-dev-telegram-bot.vercel.app/api/health` returns `ok: true`, `botConfigured: true`, `databaseConfigured: true` and `adminConfigured: true`.
+The script reads `.env.local` and calls Telegram `setWebhook` for `https://YOUR_APP_URL/api/telegram`. Re-run it whenever the public deployment URL or webhook secret changes. Verify `https://YOUR_APP_URL/api/health` returns `ok: true`, `botConfigured: true`, `databaseConfigured: true` and `adminConfigured: true`.
 
 ## 4. Activate the admin account
 

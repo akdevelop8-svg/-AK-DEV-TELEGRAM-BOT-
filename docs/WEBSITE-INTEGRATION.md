@@ -1,33 +1,23 @@
-# Existing website integration plan
+# Existing AK Develop website integration contract
 
-The current AK Develop portfolio website is not replaced or duplicated. It stays in its own repository:
-https://github.com/akdevelop8-svg/AK-DEVELOP-PORTFOLIO.
+This bot is intentionally a separate service from the existing portfolio website. Integrate the existing site in its current repository; do not rebuild or replace it.
 
-The Telegram bot is being built in:
-https://github.com/akdevelop8-svg/-AK-DEV-TELEGRAM-BOT-.
+## Shared tables
 
-## Shared data
-Use the same Supabase project for the website server and the Telegram bot. The bot's migration creates:
-- `services`: service catalogue and displayed starting prices.
-- `portfolio_projects`: public case studies, media and demo links.
-- `orders`: customer requests and current status.
-- `order_events`: audit trail for order changes.
-- `bot_customers` and `bot_sessions`: Telegram identity, language and multi-step conversation progress.
+- `services`: live catalogue and service visibility.
+- `portfolio_projects`: public work samples, demo links and cover images.
+- `bot_customers`: Telegram user records (website customers may be linked later through a separate authenticated identity field).
+- `orders`: unified customer project requests and current status.
+- `order_events`: audit trail for submissions, admin decisions and quotes.
 
-The Supabase service-role key must stay in Vercel server-side environment variables. Never put it in website browser code.
+## Required website write path
 
-## Website -> Telegram notifications
-The website should submit orders to a trusted server-side endpoint (Vercel Function or Supabase Edge Function). That endpoint validates input, inserts into `orders` and `order_events`, and calls Telegram Bot API to notify the configured admin chat IDs. It must not trust a customer-supplied Telegram ID as authorization.
+The browser must call a protected server endpoint or Supabase Edge Function. That trusted endpoint should validate the user/input, write the `orders` row, write an `order_events` row, then notify each configured Telegram admin ID. Never ship the Supabase service-role key or BotFather token to the browser.
 
-## Bot -> website
-Bot orders are written to the same `orders` table. The website admin area can read the order list from its own authenticated server API. Quote and status changes should be reflected by reading the shared order row and event history.
+## Telegram notification limitation
 
-## Customer linking
-Provide a Telegram deep link such as `https://t.me/<BOT_USERNAME>?start=website` in the website support/contact area. A customer must press Start before Telegram can deliver bot messages. Do not expose private phone numbers or administrative identifiers.
+A Telegram bot cannot start a private conversation with a user who has never pressed Start. Website users should be offered a deep link to the bot (for example `https://t.me/YOUR_BOT_USERNAME?start=website`) and asked to start it to receive order status notifications. Do not promise private Telegram notifications before that happens.
 
-## Integration acceptance checks
-1. A website order creates one row in `orders` and one event in `order_events`.
-2. A Telegram order creates the same shape of records.
-3. Admin changes status or quote from either channel; both channels display the latest shared state.
-4. A bot user can only see their own orders; website admin access is enforced server-side.
-5. No Supabase service-role key or Telegram bot token appears in the browser bundle or Git history.
+## Cross-channel consistency
+
+Both channels should update the same `orders.status` and `orders.quote_text` values. Append each meaningful change to `order_events`. Use a server-side idempotency key for website submissions to prevent duplicate orders on retries.
