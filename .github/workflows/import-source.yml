@@ -1,0 +1,39 @@
+name: Import full AK Develop Telegram bot source
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "bootstrap/**"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import-source:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'source bundle')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Extract and import source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -f bootstrap/IMPORT ]]; then
+            echo "No source bundle to import."
+            exit 0
+          fi
+          cat bootstrap/part*.b64 | base64 --decode > /tmp/ak-dev-bot.tar.xz
+          mkdir -p /tmp/ak-dev-source
+          tar -xJf /tmp/ak-dev-bot.tar.xz -C /tmp/ak-dev-source
+          cp -a /tmp/ak-dev-source/ak-dev-telegram-bot/. .
+          rm -rf bootstrap /tmp/ak-dev-source /tmp/ak-dev-bot.tar.xz
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Source tree already matches the bundle."
+            exit 0
+          fi
+          git commit -m "chore: import complete AK Develop Telegram bot source"
+          git push
