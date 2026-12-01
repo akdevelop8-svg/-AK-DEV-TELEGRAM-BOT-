@@ -1,0 +1,16 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+export default function handler(_req: IncomingMessage, res: ServerResponse): void {
+  const databaseConfigured = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const botConfigured = Boolean(process.env.BOT_TOKEN && process.env.TELEGRAM_WEBHOOK_SECRET);
+  res.statusCode = 200;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.end(JSON.stringify({
+    ok: true,
+    service: "ak-dev-telegram-bot",
+    botConfigured,
+    databaseConfigured,
+    adminConfigured: Boolean(process.env.ADMIN_TELEGRAM_IDS?.trim()),
+    timestamp: new Date().toISOString()
+  }));
+}
