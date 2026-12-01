@@ -79,7 +79,7 @@ async function askAi(question:string,l:Language):Promise<string>{
  let catalogue=Object.values(serviceDefaults).map(x=>x.en+": "+x.descEn).join("\n");
  if(databaseReady()){try{const s=await listServices();if(s.length)catalogue=s.map(x=>`${x.title_en}: ${x.description_en}. Starting price: ${x.starting_price??"Quote required"}`).join("\n");}catch(e){console.error("AI catalogue",e);}}
  try{
-  const out=await ai.chat.completions.create({model:config.openAiModel,temperature:0.2,max_tokens:320,messages:[
+  const out=await ai.chat.completions.create({model:config.openAiModel,temperature:0.2,max_completion_tokens:320,messages:[
    {role:"system",content:`You are AK Develop's customer assistant. Reply in ${l==="am"?"Amharic":"English"}. Catalogue: ${catalogue}. Priority: website development first, Telegram bot second, mobile app third. Never invent prices, dates, project claims or company facts. If price is missing, invite the user to submit an order for a quote. Be concise and helpful.`},
    {role:"user",content:question.slice(0,1800)}
   ]});
