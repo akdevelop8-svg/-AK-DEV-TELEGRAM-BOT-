@@ -26,6 +26,9 @@ jobs:
           cat bootstrap/part*.b64 | base64 --decode > /tmp/ak-dev-bot.tar.xz
           mkdir -p /tmp/ak-dev-source
           tar -xJf /tmp/ak-dev-bot.tar.xz -C /tmp/ak-dev-source
+          # Keep the repository's existing, working CI workflow and package manifest.
+          rm -f /tmp/ak-dev-source/ak-dev-telegram-bot/.github/workflows/ci.yml
+          rm -f /tmp/ak-dev-source/ak-dev-telegram-bot/package.json
           cp -a /tmp/ak-dev-source/ak-dev-telegram-bot/. .
           rm -rf bootstrap /tmp/ak-dev-source /tmp/ak-dev-bot.tar.xz
           git config user.name "github-actions[bot]"
