@@ -8,10 +8,10 @@
     "node": "22.x"
   },
   "scripts": {
-    "dev": "vercel dev",
+    "dev": "npx --yes vercel@68.0.0 dev",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "set:webhook": "node --env-file=.env.local --import tsx scripts/set-webhook.ts"
+    "set:webhook": "node --env-file=.env.local scripts/set-webhook.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
@@ -20,9 +20,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.13.4",
-    "tsx": "^4.23.15",
-    "typescript": "^5.7.3",
-    "vercel": "^68.0.0"
+    "typescript": "^5.7.3"
   },
   "overrides": {
     "undici": "^6.29.1",
