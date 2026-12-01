@@ -1,0 +1,26 @@
+const required = (name: string): string => {
+  const value = process.env[name]?.trim();
+  if (!value) throw new Error(`Missing required environment variable: ${name}`);
+  return value;
+};
+
+const webhookSecret = required("TELEGRAM_WEBHOOK_SECRET");
+if (!/^[A-Za-z0-9_-]{32,256}$/.test(webhookSecret)) {
+  throw new Error("TELEGRAM_WEBHOOK_SECRET must be 32–256 characters using letters, numbers, _ or -.");
+}
+
+export const config = {
+  botToken: required("BOT_TOKEN"),
+  webhookSecret,
+  appUrl: process.env.APP_URL?.trim().replace(/\/$/, "") ?? "",
+  adminIds: (process.env.ADMIN_TELEGRAM_IDS ?? "")
+    .split(",").map((v) => Number(v.trim()))
+    .filter((v) => Number.isSafeInteger(v) && v > 0),
+  supabaseUrl: process.env.SUPABASE_URL?.trim() ?? "",
+  supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "",
+  openAiApiKey: process.env.OPENAI_API_KEY?.trim() ?? "",
+  openAiModel: process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini",
+  supportUsername: process.env.SUPPORT_USERNAME?.trim().replace(/^@/, "") ?? "",
+  websiteUrl: process.env.WEBSITE_URL?.trim() ?? ""
+};
+export const hasDatabase = Boolean(config.supabaseUrl && config.supabaseServiceRoleKey);
