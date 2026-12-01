@@ -4,7 +4,9 @@
   "private": true,
   "description": "Bilingual AK Develop portfolio, customer support and order management Telegram bot",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vercel dev",
     "build": "tsc --noEmit",
@@ -12,9 +14,9 @@
     "set:webhook": "node --env-file=.env.local --import tsx scripts/set-webhook.ts"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.49.1",
-    "grammy": "^1.35.0",
-    "openai": "^4.86.1"
+    "@supabase/supabase-js": "^2.120.0",
+    "grammy": "^1.48.0",
+    "openai": "^7.66.0"
   },
   "devDependencies": {
     "@types/node": "^22.13.4",
