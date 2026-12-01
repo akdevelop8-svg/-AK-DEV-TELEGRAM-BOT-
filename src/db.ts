@@ -186,7 +186,7 @@ export async function createOrderRecord(input: {
   budget: string;
   deadline: string;
   attachments: Array<Record<string, unknown>>;
-}): Promise<{ id: string; created_at: string }> {
+}): Promise<{ id: string; created_at: string; service_slug: string; description: string; budget: string; deadline: string; attachments: Array<Record<string, unknown>> }> {
   const supabase = db();
   const { data, error } = await supabase
     .from("orders")
@@ -200,11 +200,11 @@ export async function createOrderRecord(input: {
       attachments: input.attachments,
       status: "received",
     })
-    .select("id,created_at")
+    .select("id,created_at,service_slug,description,budget,deadline,attachments")
     .single();
   if (error?.code === "23505") {
     const { data: existing, error: lookupError } = await supabase.from("orders")
-      .select("id,created_at").eq("idempotency_key", input.idempotencyKey).single();
+      .select("id,created_at,service_slug,description,budget,deadline,attachments").eq("idempotency_key", input.idempotencyKey).single();
     if (lookupError) throw lookupError;
     return existing;
   }
