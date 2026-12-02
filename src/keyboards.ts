@@ -22,22 +22,17 @@ export const keyboard = (...rows: InlineButton[][]): InlineKeyboardMarkup => ({
   }))),
 });
 
-export const homeKeyboard = (language: "am" | "en"): InlineKeyboardMarkup =>
-  language === "am"
-    ? keyboard(
-        [{ text: "🧩 አገልግሎቶች", callback_data: "menu:services", style: "primary" }, { text: "💰 ዋጋ ፓኬጆች", callback_data: "menu:pricing", style: "success" }],
-        [{ text: "🏆 ፖርትፎሊዮ", callback_data: "menu:portfolio" }],
-        [{ text: "📝 ትዕዛዝ ይስጡ", callback_data: "menu:order", style: "success" }, { text: "📦 ትዕዛዝ ይከታተሉ", callback_data: "menu:track" }],
-        [{ text: "🤖 AI ረዳት", callback_data: "menu:assistant" }, { text: "📞 Support", callback_data: "menu:contact" }],
-        [{ text: "🌍 Language / ቋንቋ", callback_data: "menu:language" }],
-      )
-    : keyboard(
-        [{ text: "🧩 Services", callback_data: "menu:services", style: "primary" }, { text: "💰 Website pricing", callback_data: "menu:pricing", style: "success" }],
-        [{ text: "🏆 Portfolio", callback_data: "menu:portfolio" }],
-        [{ text: "📝 Place an order", callback_data: "menu:order", style: "success" }, { text: "📦 Track order", callback_data: "menu:track" }],
-        [{ text: "🤖 AI assistant", callback_data: "menu:assistant" }, { text: "📞 Contact", callback_data: "menu:contact" }],
-        [{ text: "🌍 Language", callback_data: "menu:language" }],
-      );
+export const homeKeyboard = (_language: "am" | "en"): InlineKeyboardMarkup =>
+  keyboard(
+    [
+      { text: "📝 ORDER", callback_data: "menu:order", style: "success" },
+      { text: "🏆 OUR JOB", callback_data: "menu:portfolio", style: "primary" },
+    ],
+    [
+      { text: "💎 PRICE", callback_data: "menu:pricing", style: "success" },
+      { text: "📞 CONTACT", callback_data: "menu:contact", style: "primary" },
+    ],
+  );
 
 export const languageKeyboard = (): InlineKeyboardMarkup => keyboard(
   [{ text: "አማርኛ", callback_data: "lang:am", style: "primary" }, { text: "English", callback_data: "lang:en", style: "primary" }],
