@@ -4,15 +4,15 @@ A bilingual (Amharic/English) Telegram bot for the AK Develop portfolio and serv
 
 ## Included
 
-- `/start`, `/help`, `/language`, `/myid` and admin-only `/admin` commands.
-- Amharic and English customer experience.
+- `/start`, `/help`, `/pricing`, `/language`, `/myid` and admin-only `/admin` commands.
+- Amharic and English customer experience, including a bilingual fixed website-package catalogue with package-to-order selection.
 - Website Development and Telegram Bot Development catalogue only (mobile app development is excluded).
 - Portfolio cards sourced from Supabase, with cover images, demo links and video links.
 - Structured project intake: description, budget, deadline and up to 10 reference files.
 - Persistent customer order tracking.
 - Admin order inbox with accept, reject, in-progress, complete and quote actions.
 - In-bot service visibility and starting-price management, portfolio publishing/hiding and project creation, plus overview reports.
-- Gemini-powered AI assistant for general questions, project guidance and image generation (requires `GEMINI_API_KEY`).
+- Gemini-powered AI assistant for general questions, project guidance, company profile and exact website-package pricing (requires `GEMINI_API_KEY`). Image generation requires a separately configured paid image model.
 - Telegram webhook secret validation and a health endpoint.
 - Telegram Bot API button styles: blue (`primary`), green (`success`) and red (`danger`) where the user's Telegram client supports them.
 
