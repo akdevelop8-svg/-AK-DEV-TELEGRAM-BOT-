@@ -333,7 +333,7 @@ bot.command("start", async (ctx) => {
 
 async function sendWebsitePricing(ctx: any, language: Language): Promise<void> {
   const rows = websitePackages.map((item) => [{
-    text: `${item.id === "pro" ? "⭐ " : ""}${item.name} • ${item.price.toLocaleString("en-US")} ETB`,
+    text: `${item.id === "pro" ? (language === "am" ? "⭐ PRO • ታዋቂ" : "⭐ PRO • POPULAR") : item.name} • ${item.price.toLocaleString("en-US")} ETB`,
     callback_data: `package:${item.id}`,
     style: item.id === "pro" ? ("success" as const) : ("primary" as const),
   }]);
