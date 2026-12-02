@@ -17,7 +17,7 @@ const messages = {
     noDatabase: "Order tracking is not connected yet. The bot owner must configure Supabase before accepting and saving requests.",
     trackEmpty: "You have no orders yet. Choose *Place an order* to start a project.",
     trackTitle: "📦 *Your recent orders*\nChoose one to view its latest status.",
-    assistant: "🤖 *AK Develop assistant*\nAsk me anything. I can explain our website and Telegram bot services, help plan your project and create images when requested.",
+    assistant: "🤖 *AK Develop assistant*\nAsk me anything. I can explain our website and Telegram bot services, help plan your project and explain our website packages, help plan projects, and guide customers to a quote.",
     assistantFallback: "I can help with general questions and with our website and Telegram bot services. For an exact quote, share your requirements through *Place an order*.",
     contact: "📞 *Contact AK Develop*\n\nUse the support link below, or describe what you need and place an order. We will reply here after you start the bot.",
     cancelled: "The current step was cancelled.",
@@ -31,7 +31,7 @@ const messages = {
     quoteSaved: "Quote saved and sent to the customer.",
     statusUpdated: "Order status updated.",
     notFound: "That order could not be found.",
-    help: "Commands: /start — open menu, /language — change language, /myid — show your Telegram ID, /admin — admin panel.",
+    help: "Commands: /start — open menu, /pricing — website packages, /language — change language, /myid — show your Telegram ID, /admin — admin panel.",
   },
   am: {
     welcome: "ወደ *AK Develop* እንኳን በደህና መጡ 👋\n\nዘመናዊ ድረ-ገጾችን እና Telegram ቦቶችን እንገነባለን። ሥራዎቻችንን ይመልከቱ፣ የዋጋ ጥያቄ ይላኩ ወይም ትዕዛዝዎን ይከታተሉ።",
@@ -49,7 +49,7 @@ const messages = {
     noDatabase: "የትዕዛዝ ማስቀመጥና ክትትል ገና አልተገናኘም። ባለቤቱ Supabase ማዋቀር አለበት።",
     trackEmpty: "እስካሁን ትዕዛዝ የለዎትም። ፕሮጀክት ለመጀመር *ትዕዛዝ ይስጡ* ይጫኑ።",
     trackTitle: "📦 *የቅርብ ጊዜ ትዕዛዞችዎ*\nየትዕዛዙን ሁኔታ ለማየት ይምረጡ።",
-    assistant: "🤖 *AK Develop ረዳት*\nማንኛውንም ጥያቄ ይጠይቁ። ስለ ድረ-ገጽና Telegram Bot አገልግሎቶች እገልጻለሁ፣ ፕሮጀክት ማቀድ እረዳለሁ፣ ሲጠይቁም ምስል እፈጥራለሁ።",
+    assistant: "🤖 *AK Develop ረዳት*\nማንኛውንም ጥያቄ ይጠይቁ። ስለ ድረ-ገጽና Telegram Bot አገልግሎቶች እገልጻለሁ፣ ፕሮጀክት ማቀድ እረዳለሁ፣ ስለ የድረ-ገጽ ፓኬጆቻችን እገልጻለሁ፣ ፕሮጀክት ማቀድና የዋጋ ጥያቄ ማቅረብ እረዳለሁ።",
     assistantFallback: "ስለ አጠቃላይ ጥያቄዎችም ሆነ ስለ ድረ-ገጽና Telegram Bot አገልግሎቶቻችን እረዳለሁ። የዋጋ ጥቅስ ለማግኘት ፍላጎትዎን በ*ትዕዛዝ ይስጡ* ይላኩ።",
     contact: "📞 *AK Develop ያነጋግሩ*\n\nከታች ያለውን Support ሊንክ ይጠቀሙ ወይም ፍላጎትዎን በትዕዛዝ ይላኩ።",
     cancelled: "የአሁኑ ሂደት ተሰርዟል።",
@@ -63,7 +63,7 @@ const messages = {
     quoteSaved: "የዋጋ ጥቅሱ ተቀምጦ ለደንበኛው ተልኳል።",
     statusUpdated: "የትዕዛዙ ሁኔታ ተቀይሯል።",
     notFound: "ይህ ትዕዛዝ አልተገኘም።",
-    help: "ትእዛዞች፦ /start — ምናሌ፣ /language — ቋንቋ፣ /myid — Telegram ID፣ /admin — የአስተዳዳሪ ፓነል።",
+    help: "ትእዛዞች፦ /start — ምናሌ፣ /pricing — የድረ-ገጽ ፓኬጆች፣ /language — ቋንቋ፣ /myid — Telegram ID፣ /admin — የአስተዳዳሪ ፓነል።",
   },
 } as const;
 
