@@ -5,9 +5,10 @@ import { getPromotionContent, listDueGroupPromotions, markGroupPromotionPosted }
 type RequestWithHeaders = IncomingMessage & { headers: IncomingMessage["headers"] };
 
 export default async function handler(req: RequestWithHeaders, res: ServerResponse): Promise<void> {
-  if (req.method !== "POST") {
+  // Vercel Cron invokes this endpoint with GET and sends CRON_SECRET as a Bearer token.
+  if (req.method !== "GET" && req.method !== "POST") {
     res.statusCode = 405;
-    res.setHeader("Allow", "POST");
+    res.setHeader("Allow", "GET, POST");
     res.end(JSON.stringify({ ok: false, error: "Method not allowed" }));
     return;
   }
