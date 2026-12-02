@@ -325,7 +325,7 @@ async function sendWebsitePricing(ctx: any, language: Language): Promise<void> {
     callback_data: `package:${item.id}`,
     style: (item.id === "pro" ? "success" : "primary") as const,
   }]);
-  rows.push([{ text: language === "am" ? "🏠 ዋና ምናሌ" : "🏠 Main menu", callback_data: "menu:home" }]);
+  rows.push([{ text: language === "am" ? "🏠 ዋና ምናሌ" : "🏠 Main menu", callback_data: "menu:home", style: "primary" }]);
   await ctx.reply(formatWebsitePricing(language), { reply_markup: { inline_keyboard: rows } as any });
 }
 
