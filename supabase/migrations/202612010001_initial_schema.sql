@@ -117,10 +117,4 @@ values
     'የንግድ አውቶሜሽን ቦቶች፣ customer support፣ ትዕዛዝ አስተዳደር፣ admin tools እና ከዳታቤዝ ጋር የተገናኙ ሂደቶች።',
     2
   ),
-  (
-    'app', 'Mobile App Development', 'የሞባይል App ልማት',
-    'Android and cross-platform application experiences, user accounts, API integrations and notifications.',
-    'የAndroid እና cross-platform መተግበሪያዎች፣ የተጠቃሚ መለያዎች፣ API integrations እና notifications።',
-    3
-  )
 on conflict (slug) do nothing;
