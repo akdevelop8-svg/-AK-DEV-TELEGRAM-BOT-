@@ -49,8 +49,8 @@ void Promise.all([
   bot.api.setMyCommands(publicCommands, { scope: { type: "all_private_chats" } }),
 ]).catch((error) => console.error("Could not sync public Telegram commands:", error));
 
-// In private chats, remove the previous bot reply before the next text/photo response.
-// For inline-button callbacks, keep the clicked message until the replacement is sent.
+// Keep private chats tidy. Text replies remove the prior bot response; callback
+// navigation edits the clicked bot message in place whenever Telegram allows it.
 bot.use(async (ctx: any, next: () => Promise<void>) => {
   const userId = ctx.from?.id;
   const chatId = ctx.chat?.id;
@@ -62,6 +62,7 @@ bot.use(async (ctx: any, next: () => Promise<void>) => {
   catch (error) { console.error("Could not read previous bot message:", error); }
 
   const isCallback = Boolean(ctx.callbackQuery);
+  const callbackMessage = isCallback ? ctx.callbackQuery?.message : null;
   if (previousMessageId && !isCallback) {
     try { await bot.api.deleteMessage(chatId, previousMessageId); }
     catch (error) { console.warn("Previous bot message was already unavailable:", error); }
@@ -85,9 +86,9 @@ bot.use(async (ctx: any, next: () => Promise<void>) => {
 
   const remember = async (sent: any): Promise<any> => {
     if (!sent?.message_id) return sent;
-    if (previousMessageId && isCallback) {
+    if (previousMessageId && isCallback && previousMessageId !== sent.message_id) {
       try { await bot.api.deleteMessage(chatId, previousMessageId); }
-      catch (error) { console.warn("Clicked bot message could not be deleted:", error); }
+      catch (error) { console.warn("Previous bot message could not be deleted:", error); }
     }
     try { await setLastBotMessageId(userId, sent.message_id); }
     catch (error) { console.error("Could not save latest bot message id:", error); }
@@ -98,8 +99,42 @@ bot.use(async (ctx: any, next: () => Promise<void>) => {
   const originalReply = ctx.reply.bind(ctx);
   ctx.reply = async (...args: any[]) => {
     if (args.length > 1) args[1] = normalizeButtonStyles(args[1]);
+
+    if (callbackMessage && typeof args[0] === "string") {
+      const options = {
+        ...(args[1] ?? {}),
+        // Clear stale buttons whenever the new screen does not define its own keyboard.
+        reply_markup: args[1]?.reply_markup ?? { inline_keyboard: [] },
+      };
+      let edited = false;
+      try {
+        if (callbackMessage.photo?.length || callbackMessage.caption !== undefined) {
+          await ctx.editMessageCaption(args[0], options);
+        } else {
+          await ctx.editMessageText(args[0], options);
+        }
+        edited = true;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (/message is not modified/i.test(message)) edited = true;
+        else console.warn("Could not edit the clicked bot message; sending a replacement:", error);
+      }
+
+      if (edited) {
+        if (previousMessageId && previousMessageId !== callbackMessage.message_id) {
+          try { await bot.api.deleteMessage(chatId, previousMessageId); }
+          catch (error) { console.warn("Older bot reply could not be deleted:", error); }
+        }
+        try { await setLastBotMessageId(userId, callbackMessage.message_id); }
+        catch (error) { console.error("Could not save edited bot message id:", error); }
+        previousMessageId = callbackMessage.message_id;
+        return callbackMessage;
+      }
+    }
+
     return remember(await originalReply(...args));
   };
+
   if (typeof ctx.replyWithPhoto === "function") {
     const originalReplyWithPhoto = ctx.replyWithPhoto.bind(ctx);
     ctx.replyWithPhoto = async (...args: any[]) => {
@@ -479,6 +514,13 @@ bot.callbackQuery("menu:portfolio", async (ctx) => {
   if (databaseReady()) {
     try { projects = await listPortfolio(); } catch (error) { console.error("Portfolio read failed:", error); }
   }
+  const portfolioPriority = ["AK DEVELOP — Official Website", "Coca-Cola Platform", "Zentro"];
+  const priorityOf = (project: any): number => {
+    const index = portfolioPriority.indexOf(String(project.title ?? ""));
+    return index === -1 ? portfolioPriority.length : index;
+  };
+  projects.sort((a, b) => priorityOf(a) - priorityOf(b));
+
   if (!projects.length) {
     const links = config.websiteUrl ? `\\n\\n🌐 Portfolio: ${config.websiteUrl}` : "";
     await ctx.reply(`${t(language, "portfolio")}\\n\\n${t(language, "noPortfolio")}${links}`, {
