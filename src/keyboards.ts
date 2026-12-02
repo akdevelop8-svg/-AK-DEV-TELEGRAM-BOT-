@@ -12,13 +12,7 @@ export interface InlineKeyboardMarkup {
 export const keyboard = (...rows: InlineButton[][]): InlineKeyboardMarkup => ({
   inline_keyboard: rows.map((row) => row.map((button) => ({
     ...button,
-    style: button.style ?? (
-      button.callback_data?.includes("cancel") || button.callback_data?.includes("reject")
-        ? "danger"
-        : button.callback_data?.includes("submit") || button.callback_data?.includes("accept")
-          ? "success"
-          : "primary"
-    ) as ButtonStyle,
+    style: "danger" as ButtonStyle,
   }))),
 });
 
