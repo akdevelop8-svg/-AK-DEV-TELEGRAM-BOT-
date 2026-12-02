@@ -306,7 +306,7 @@ export async function getLastBotMessageId(telegramId: number): Promise<number | 
 
 export async function setLastBotMessageId(telegramId: number, messageId: number | null): Promise<void> {
   const { error } = await db().from("bot_customers")
-    .update({ last_bot_message_id: messageId, updated_at: new Date().toISOString() })
+    .update({ last_bot_message_id: messageId })
     .eq("telegram_id", telegramId);
   if (error) throw error;
 }
