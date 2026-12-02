@@ -244,20 +244,32 @@ async function answerAssistant(
     if (previousTextInteractionId) payload.previous_interaction_id = previousTextInteractionId;
   }
   try {
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": config.geminiApiKey },
-      body: JSON.stringify(payload),
-    });
-    const data = await response.json() as {
-      id?: string; output_text?: string; output_image?: { data?: string; mime_type?: string };
-      error?: { message?: string };
-    };
-    if (!response.ok) throw new Error(data.error?.message || `Gemini API returned HTTP ${response.status}`);
+    const requestModels = wantsImage
+      ? [model]
+      : [model, model === "gemini-3.1-flash-lite" ? "gemini-3.8-flash" : "gemini-3.1-flash-lite"];
+    let response: Response | undefined;
+    let data: { id?: string; output_text?: string; output_image?: { data?: string; mime_type?: string }; error?: { message?: string } } | undefined;
+    for (let index = 0; index < requestModels.length; index += 1) {
+      const attemptPayload = { ...payload, model: requestModels[index] };
+      response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": config.geminiApiKey },
+        body: JSON.stringify(attemptPayload),
+      });
+      data = await response.json() as typeof data;
+      if (response.ok) break;
+      const transient = [429, 500, 502, 503, 504].includes(response.status);
+      if (index === 0 && transient && requestModels.length > 1) {
+        console.warn("Gemini model " + requestModels[index] + " returned HTTP " + response.status + "; retrying with " + requestModels[index + 1] + ".");
+        continue;
+      }
+      throw new Error(data?.error?.message || "Gemini API returned HTTP " + response.status);
+    }
+    if (!response?.ok || !data) throw new Error("Gemini did not return a successful response.");
     return {
       text: data.output_text?.trim() || (wantsImage
-        ? (language === "am" ? "🎨 የጠየቁትን ምስል አዘጋጅቻለሁ።" : "🎨 Here's the image you requested.")
-        : (language === "am" ? "ይቅርታ፣ ምላሽ ማዘጋጀት አልተቻለም።" : "Sorry, I couldn't prepare a response.")),
+        ? (language === "am" ? "🎨 የጠየቁትን ምስል አዘጋጅቻለሁ።" : "🎨 Your requested image is ready.")
+        : (language === "am" ? "ይቅርታ፣ ምላሽ ማዘጋጀት አልተቻለም።" : "Sorry, I could not prepare a response.")),
       interactionId: data.id,
       imageData: data.output_image?.data,
       imageMode: wantsImage,
@@ -302,7 +314,7 @@ async function maybeReplyToGroupLead(ctx: any, messageText: string): Promise<voi
   });
   for (const adminId of config.adminIds) {
     try {
-      await bot.api.sendMessage(adminId, `🎯 Possible website lead in ${ctx.chat.title ?? "a group"}\\nUser: ${ctx.from?.first_name ?? "Unknown"} ${ctx.from?.username ? "(@" + ctx.from.username + ")" : ""}\\nMessage: ${messageText.slice(0, 500)}`);
+      await bot.api.sendMessage(adminId, `🎯 Potential AK Develop lead in ${ctx.chat.title ?? "a group"}\\nUser: ${ctx.from?.first_name ?? "Unknown"} ${ctx.from?.username ? "(@" + ctx.from.username + ")" : ""}\\nMessage: ${messageText.slice(0, 500)}`);
     } catch (error) { console.error("Could not notify admin about group lead:", error); }
   }
 }
@@ -323,7 +335,7 @@ async function sendWebsitePricing(ctx: any, language: Language): Promise<void> {
   const rows = websitePackages.map((item) => [{
     text: `${item.id === "pro" ? "⭐ " : ""}${item.name} • ${item.price.toLocaleString("en-US")} ETB`,
     callback_data: `package:${item.id}`,
-    style: (item.id === "pro" ? "success" : "primary") as const,
+    style: item.id === "pro" ? ("success" as const) : ("primary" as const),
   }]);
   rows.push([{ text: language === "am" ? "🏠 ዋና ምናሌ" : "🏠 Main menu", callback_data: "menu:home", style: "primary" }]);
   await ctx.reply(formatWebsitePricing(language), { reply_markup: { inline_keyboard: rows } as any });
