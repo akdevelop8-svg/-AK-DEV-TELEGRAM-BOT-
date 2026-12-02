@@ -13,7 +13,7 @@ export const config = {
   botToken: required("BOT_TOKEN"),
   webhookSecret,
   appUrl: process.env.APP_URL?.trim().replace(/\/$/, "") ?? "",
-  adminIds: (process.env.ADMIN_TELEGRAM_IDS ?? "")
+  adminIds: (process.env.ADMIN_TELEGRAM_IDS ?? process.env.ADMIN_TELEGRAM_ID ?? "")
     .split(",")
     .map((value) => Number(value.trim()))
     .filter((value) => Number.isSafeInteger(value) && value > 0),
