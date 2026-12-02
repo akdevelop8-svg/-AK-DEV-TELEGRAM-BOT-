@@ -707,7 +707,7 @@ bot.callbackQuery(/^admin:channel_post_now:(-100\d+)$/, async (ctx) => {
       return ctx.reply("⚠️ Posting permission is missing. The channel was paused. Restore the bot's Post Messages permission, then enable it again.");
     }
     const post = await generateChannelPost(channel.posts_count, channel.last_topic);
-    await bot.api.sendMessage(channelId, post.text.slice(0, 3900), );
+    await bot.api.sendMessage(channelId, post.text.slice(0, 3900));
     await markBotChannelPublished(channelId, post.topic);
     await ctx.reply(`✅ A new post was published to ${safeText(channel.chat_title)}.`);
   } catch (error) {
