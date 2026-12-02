@@ -2,7 +2,7 @@ export type Language = "am" | "en";
 
 const messages = {
   en: {
-    welcome: "Welcome to *AK Develop* 👋\n\nWe build modern websites and Telegram bots. Explore our work, request a quote, or track an order below.",
+    welcome: "✨ Welcome to *AK DEVELOP™* 👋\n\n*We build. We improve. We grow.*\n\n🌐 Website Development\n🤖 Telegram Bot Development\n\nExplore our work or start your project with us.",
     menu: "🚀 Choose an option below and let’s build something great:",
     services: "🧩 *Our services*\n\nChoose a service to see what is included and request a tailored quote.",
     portfolio: "🏆 *Selected work*\n\nOur latest portfolio projects will appear here. Contact us for relevant examples.",
@@ -19,7 +19,7 @@ const messages = {
     trackTitle: "📦 *Your recent orders*\nChoose one to view its latest status.",
     assistant: "🤖 *AK Develop assistant*\nAsk me anything. I can explain our services and website packages, help plan your project, and guide you to a quote.",
     assistantFallback: "I can help with general questions and with our website and Telegram bot services. For an exact quote, share your requirements through *Place an order*.",
-    contact: "📞 *Contact AK Develop*\n\nTelegram: @ak_develop2\nEmail: akdevelop8@gmail.com\nEthio tel: 0982347412\nSafaricom: 0718818822\n\nUse the support link below or place a project order.",
+    contact: "📞 *CONTACT AK DEVELOP*\n\n💬 Telegram: @ak_develop2\n✉️ Email: akdevelop8@gmail.com\n📱 Ethio tel: 0982347412\n📱 Safaricom: 0718818822\n\nTap below to chat with us or return to ORDER.",
     cancelled: "The current step was cancelled.",
     unknown: "I didn't understand that. Use the menu buttons below, or type /start.",
     adminOnly: "This command is available to the bot administrators only.",
@@ -34,7 +34,7 @@ const messages = {
     help: "Commands: /start — main menu, /pricing — prices, /language — change language, /myid — Telegram ID.",
   },
   am: {
-    welcome: "ወደ *AK Develop* እንኳን በደህና መጡ 👋\n\nዘመናዊ ድረ-ገጾችን እና Telegram ቦቶችን እንገነባለን። ሥራዎቻችንን ይመልከቱ፣ የዋጋ ጥያቄ ይላኩ ወይም ትዕዛዝዎን ይከታተሉ።",
+    welcome: "✨ ወደ *AK DEVELOP™* እንኳን በደህና መጡ 👋\n\n*We build. We improve. We grow.*\n\n🌐 Website Development\n🤖 Telegram Bot Development\n\nሥራዎቻችንን ይመልከቱ ወይም ፕሮጀክትዎን ይጀምሩ።",
     menu: "🚀 ከታች ያለውን አማራጭ ይምረጡ።",
     services: "🧩 *አገልግሎቶቻችን*\n\nዝርዝሩን እና ለእርስዎ የሚስማማ የዋጋ ጥያቄ ለማየት አንዱን ይምረጡ።",
     portfolio: "🏆 *የተመረጡ ሥራዎች*\n\nየቅርብ ጊዜ የፖርትፎሊዮ ሥራዎች እዚህ ይታያሉ።",
@@ -51,7 +51,7 @@ const messages = {
     trackTitle: "📦 *የቅርብ ጊዜ ትዕዛዞችዎ*\nየትዕዛዙን ሁኔታ ለማየት ይምረጡ።",
     assistant: "🤖 *AK Develop ረዳት*\nማንኛውንም ጥያቄ ይጠይቁ። ስለ አገልግሎቶቻችንና የድረ-ገጽ ፓኬጆቻችን እገልጻለሁ፣ ፕሮጀክት ማቀድና የዋጋ ጥያቄ ማቅረብ እረዳለሁ።",
     assistantFallback: "ስለ አጠቃላይ ጥያቄዎችም ሆነ ስለ ድረ-ገጽና Telegram Bot አገልግሎቶቻችን እረዳለሁ። የዋጋ ጥቅስ ለማግኘት ፍላጎትዎን በ*ትዕዛዝ ይስጡ* ይላኩ።",
-    contact: "📞 *AK Develop ያነጋግሩ*\n\nTelegram: @ak_develop2\nEmail: akdevelop8@gmail.com\nEthio tel: 0982347412\nSafaricom: 0718818822\n\nከታች ያለውን Support ሊንክ ይጠቀሙ ወይም የፕሮጀክት ትዕዛዝ ይላኩ።",
+    contact: "📞 *AK DEVELOPን ያነጋግሩ*\n\n💬 Telegram: @ak_develop2\n✉️ Email: akdevelop8@gmail.com\n📱 Ethio tel: 0982347412\n📱 Safaricom: 0718818822\n\nከታች በመጫን ያነጋግሩን ወይም ORDER ይምረጡ።",
     cancelled: "የአሁኑ ሂደት ተሰርዟል።",
     unknown: "ይህን ጥያቄ አልተረዳሁትም። ከታች ያሉትን ቁልፎች ይጠቀሙ ወይም /start ይጻፉ።",
     adminOnly: "ይህ ትእዛዝ ለቦቱ አስተዳዳሪዎች ብቻ ነው።",
