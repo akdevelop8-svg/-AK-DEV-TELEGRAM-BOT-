@@ -33,6 +33,7 @@ import {
 } from "./db.js";
 import { cancelKeyboard, homeKeyboard, keyboard, languageKeyboard, submitOrderKeyboard } from "./keyboards.js";
 import { t, type Language } from "./i18n.js";
+import { formatWebsitePricing, getWebsitePackage, websitePackages } from "./pricing.js";
 
 export const bot = new Bot(config.botToken);
 const localLanguages = new Map<number, Language>();
@@ -171,13 +172,16 @@ async function showService(ctx: any, language: Language, slug: string): Promise<
   const description = language === "am"
     ? (service?.description_am || fallback?.descriptionAm || "")
     : (service?.description_en || fallback?.descriptionEn || "");
-  const price = service?.starting_price
-    ? `\n\n${language === "am" ? "መነሻ ዋጋ" : "Starting price"}: ${safeText(service.starting_price)}`
-    : `\n\n${language === "am" ? "ዋጋው በፕሮጀክቱ ዝርዝር ላይ ይመሰረታል።" : "Pricing is tailored to your project requirements."}`;
+  const price = slug === "website"
+    ? `\n\n${language === "am" ? "የቋሚ የድረ-ገጽ ፓኬጆች ዋጋ ከ5,500 እስከ 20,000 ETB ነው። ዝርዝሩን ከPricing ይመልከቱ።" : "Fixed website packages range from 5,500 to 20,000 ETB. Open Pricing for the full inclusions."}`
+    : service?.starting_price
+      ? `\n\n${language === "am" ? "መነሻ ዋጋ" : "Starting price"}: ${safeText(service.starting_price)}`
+      : `\n\n${language === "am" ? "ዋጋው በፕሮጀክቱ ዝርዝር ላይ ይመሰረታል።" : "Pricing is tailored to your project requirements."}`;
   await ctx.reply(`*${title}*\n\n${description}${price}`, {
     parse_mode: "Markdown",
     reply_markup: keyboard(
       [{ text: language === "am" ? "📝 ለዚህ አገልግሎት ትዕዛዝ" : "📝 Request this service", callback_data: `order:${slug}`, style: "success" }],
+      ...(slug === "website" ? [[{ text: language === "am" ? "💰 የዋጋ ፓኬጆች" : "💰 View website packages", callback_data: "menu:pricing", style: "primary" as const }]] : []),
       [{ text: language === "am" ? "⬅ አገልግሎቶች" : "⬅ Services", callback_data: "menu:services" }, { text: "🏠 Menu", callback_data: "menu:home" }],
     ) as any,
   });
@@ -205,11 +209,28 @@ async function answerAssistant(
       if (services.length) catalogue = services.map((s) => `${s.title_en}: ${s.description_en}. Starting price: ${s.starting_price ?? "Quote required"}`).join("\\n");
     } catch (error) { console.error("AI catalogue lookup failed:", error); }
   }
+  const companyContext = [
+    "AK DEVELOP™ — Full-stack web development, automation and AI integrations. Tagline: We build. We improve. We grow.",
+    "Location: Chancho, Addis Ababa, Ethiopia.",
+    "Business contact: Telegram https://t.me/ak_develop2 (@ak_develop2), email akdevelop8@gmail.com, Ethio tel 0982347412, Safaricom 0718818822.",
+    "Engineering principles: mobile-first design, usability and UX clarity, speed and performance, clear communication, hands-on improvement.",
+    "Developer-supplied skills (self-assessed, not certified or third-party verified): HTML 95%, CSS 93%, JavaScript 90%, TypeScript 87%, React 89%, Node.js 85%, Firebase 82%, GitHub 92%, Telegram Bot API 91%, AI Integration 65%.",
+    "Portfolio: Ethio Online Marketing https://ethio-online-marketing.vercel.app/ ; AK DEVELOP Portfolio https://ak-develop-portfolio-rlwp.vercel.app/ ; Diamond Mine Africa 3 https://diamond-mine-africa3.vercel.app/ ; Wix https://www.wix.com/ ; Squarespace https://www.squarespace.com/ ; WooCommerce https://woocommerce.com/."
+  ].join("\n");
+  const packageCatalogue = formatWebsitePricing("en");
   const wantsImage = /(?:generate|create|draw|make).{0,35}(?:image|picture|photo|illustration|logo|poster|banner)|(?:image|picture|photo|illustration|logo|poster|banner).{0,30}(?:generate|create|draw|make)|ምስል|ፎቶ|ስዕል|ሎጎ|ፖስተር|ባነር/i.test(question);
+  if (wantsImage && !config.geminiImageModel) {
+    return {
+      text: language === "am"
+        ? "🎨 የAI ምስል ማመንጨት በአሁኑ የFree API ማዋቀር አልተካተተም። ይህን ባህሪ ለማብራት Google AI Studio የሚደገፍ የክፍያ ሞዴልና billing ማዋቀር ያስፈልጋል።"
+        : "AI image generation is not included in the current free API setup. It requires an eligible paid image model and billing in Google AI Studio.",
+      imageMode: true,
+    };
+  }
   const model = wantsImage ? config.geminiImageModel : config.geminiModel;
   const systemInstruction = mode === "group_sales"
-    ? `You are AK Develop's friendly group-community representative. Reply in ${language === "am" ? "Amharic" : "English"} (or naturally match the writer's language). Respond directly to the person's actual message like a helpful, confident business owner: conversational, warm, concise, not robotic or pushy. If they clearly need a website or Telegram bot, ask one useful follow-up question about their project and briefly explain how AK Develop can help. Do not paste a generic advertisement, repeat the same pitch, pretend to be the human owner, or claim you are human. Never DM them. Active services: Website Development and Telegram Bot Development only. Catalogue: ${catalogue}. Never invent prices, delivery promises, clients or portfolio claims; say pricing depends on requirements.`
-    : `You are the friendly, capable AK Develop assistant. Reply in ${language === "am" ? "Amharic" : "English"} unless the user requests another language. Answer general questions helpfully and naturally. You represent AK Develop, whose active services are Website Development and Telegram Bot Development only. Company catalogue: ${catalogue}. Never invent company prices, delivery promises, client counts or portfolio claims. When asked for a quote, guide users to submit a project request; when pricing is absent, say a tailored quote is required. Be clear, respectful, practical and concise. Do not claim that you are a human.`;
+    ? "You are AK Develop’s friendly group-community representative. Reply in " + (language === "am" ? "Amharic" : "English") + " or naturally match the writer’s language. Respond directly to the actual message in a warm, concise, helpful, non-pushy way. If they need a website or Telegram bot, ask one useful follow-up question and briefly say how AK Develop can help. Do not paste generic adverts, repeat pitches, pretend to be human, or DM members. Active services: Website Development and Telegram Bot Development only. Company facts: " + companyContext + ". Service catalogue: " + catalogue + ". Exact website package prices and inclusions: " + packageCatalogue + ". Quote only these prices; custom work needs a tailored quote. Never invent clients, promises or portfolio claims."
+    : "You are the friendly, capable AK Develop assistant. Reply in " + (language === "am" ? "Amharic" : "English") + " unless asked otherwise. Answer general questions naturally and helpfully. Active services: Website Development and Telegram Bot Development only. Company facts: " + companyContext + ". Service catalogue: " + catalogue + ". Exact website package prices and inclusions: " + packageCatalogue + ". Quote listed website prices accurately; custom bot work and work outside package scope need a tailored quote. Never invent prices, clients, delivery promises or portfolio claims. Guide quote requests to Place an order. Do not claim to be human.";
   const payload: Record<string, unknown> = {
     model,
     input: wantsImage ? `Create a high-quality image based on this request: ${question.slice(0, 1800)}` : question.slice(0, 3000),
@@ -266,8 +287,8 @@ async function sendPromotion(chatId: number): Promise<void> {
 
 async function maybeReplyToGroupLead(ctx: any, messageText: string): Promise<void> {
   const chatId = Number(ctx.chat.id);
-  const signal = /(?:looking for|need|want|recommend).{0,60}(?:website|web developer|web designer|web design|developer|landing page)|(?:website|web developer|web designer|web design|landing page).{0,60}(?:needed|looking for|recommend|hire|build)|(?:ድረ.?ገጽ|ዌብሳይት|ድረ ገጽ).{0,60}(?:እፈልጋለሁ|ያስፈልገኛል|ማን ይሰራል|ሰው እፈልጋለሁ)/i;
-  if (!signal.test(messageText) || !(await isGroupLeadDetectionEnabled(chatId)) || !(await canReplyToGroupLead(chatId))) return;
+  const signal = /(?:looking for|need|want|recommend|hire|searching for|anyone know).{0,90}(?:website|web developer|web designer|web design|landing page|e-?commerce|online store|telegram bot|chatbot|bot developer|automation)|(?:website|web developer|web designer|web design|landing page|e-?commerce|online store|telegram bot|chatbot|bot developer|automation).{0,90}(?:needed|looking for|recommend|hire|build|create|develop)|(?:ድረ.?ገጽ|ዌብሳይት|ድረ ገጽ|ቴሌግራም ቦት|ቦት ልማት|አውቶሜሽን).{0,90}(?:እፈልጋለሁ|ያስፈልገኛል|ማን ይሰራል|ሰው እፈልጋለሁ|እንዲሰራልኝ|ልማት)/i;
+  if (!signal.test(messageText) || !config.geminiApiKey || !(await isGroupLeadDetectionEnabled(chatId)) || !(await canReplyToGroupLead(chatId))) return;
   const me = await bot.api.getMe();
   const link = me.username ? `https://t.me/${me.username}?start=group_lead` : "";
   const language: Language = ctx.from?.language_code?.toLowerCase().startsWith("am") ? "am" : "en";
@@ -296,6 +317,21 @@ bot.command("start", async (ctx) => {
     catch (error) { console.error("Bot logo delivery failed:", error); await ctx.reply(t(language, "welcome"), { parse_mode: "Markdown" }); }
   } else await ctx.reply(t(language, "welcome"), { parse_mode: "Markdown" });
   await replyHome(ctx, language);
+});
+
+async function sendWebsitePricing(ctx: any, language: Language): Promise<void> {
+  const rows = websitePackages.map((item) => [{
+    text: `${item.id === "pro" ? "⭐ " : ""}${item.name} • ${item.price.toLocaleString("en-US")} ETB`,
+    callback_data: `package:${item.id}`,
+    style: (item.id === "pro" ? "success" : "primary") as const,
+  }]);
+  rows.push([{ text: language === "am" ? "🏠 ዋና ምናሌ" : "🏠 Main menu", callback_data: "menu:home" }]);
+  await ctx.reply(formatWebsitePricing(language), { reply_markup: { inline_keyboard: rows } as any });
+}
+
+bot.command("pricing", async (ctx) => {
+  if (!ctx.from) return;
+  await sendWebsitePricing(ctx, await languageFor(ctx.from.id));
 });
 
 bot.command("help", async (ctx) => {
@@ -352,6 +388,11 @@ bot.callbackQuery(/^service:([a-z0-9_-]+)$/, async (ctx) => {
   await showService(ctx, await languageFor(ctx.from!.id), ctx.match[1]);
 });
 
+bot.callbackQuery("menu:pricing", async (ctx) => {
+  await ctx.answerCallbackQuery();
+  await sendWebsitePricing(ctx, await languageFor(ctx.from!.id));
+});
+
 bot.callbackQuery("menu:portfolio", async (ctx) => {
   await ctx.answerCallbackQuery();
   const language = await languageFor(ctx.from!.id);
@@ -384,6 +425,35 @@ bot.callbackQuery("menu:order", async (ctx) => {
   const language = await languageFor(ctx.from!.id);
   if (!databaseReady()) return ctx.reply(t(language, "noDatabase"));
   await showServices(ctx, language);
+});
+
+bot.callbackQuery(/^package:(basic|growth|pro|premium|elite)$/, async (ctx) => {
+  await ctx.answerCallbackQuery();
+  const language = await languageFor(ctx.from!.id);
+  if (!databaseReady()) return ctx.reply(t(language, "noDatabase"));
+  const selected = getWebsitePackage(ctx.match[1]);
+  if (!selected) return ctx.reply(t(language, "unknown"));
+  await touchCustomer(ctx.from!);
+  try {
+    const activeService = await getService("website");
+    if (!activeService) return ctx.reply(t(language, "unknown"));
+    await setSession(ctx.from!.id, "order_details", {
+      service_slug: "website",
+      package_id: selected.id,
+      package_name: selected.name,
+      package_price: selected.price,
+      budget: `${selected.name} package — ${selected.price.toLocaleString("en-US")} ETB`,
+      attachments: [],
+      idempotency_key: randomUUID(),
+    });
+    const selectedText = language === "am"
+      ? `✅ ${selected.name} ፓኬጅን መርጠዋል — ${selected.price.toLocaleString("en-US")} ETB.\n`
+      : `✅ You selected the ${selected.name} package — ${selected.price.toLocaleString("en-US")} ETB.\n`;
+    await ctx.reply(selectedText + t(language, "orderStart"), { reply_markup: cancelKeyboard(language) as any });
+  } catch (error) {
+    console.error("Website package selection failed:", error);
+    return ctx.reply(t(language, "orderFailed"));
+  }
 });
 
 bot.callbackQuery(/^order:([a-z0-9_-]+)$/, async (ctx) => {
@@ -501,7 +571,7 @@ async function submitOrder(ctx: any): Promise<void> {
       idempotencyKey: String(payload.idempotency_key ?? randomUUID()),
       projectName: String(payload.project_name ?? "Untitled project"),
       serviceSlug: String(payload.service_slug ?? "website"),
-      description: String(payload.description ?? ""),
+      description: [payload.package_id ? `Selected website package: ${String(payload.package_name ?? payload.package_id)} — ${String(payload.package_price ?? "")} ETB.` : "", String(payload.description ?? "")].filter(Boolean).join("\n\n"),
       budget: String(payload.budget ?? "Not specified"),
       deadline: String(payload.deadline ?? "Not specified"),
       attachments: Array.isArray(payload.attachments) ? payload.attachments as Array<Record<string, unknown>> : [],
@@ -827,6 +897,13 @@ bot.on("message:text", async (ctx) => {
   }
   if (session.state === "order_about") {
     payload.description = text.slice(0, 2500);
+    if (payload.package_id) {
+      await setSession(ctx.from!.id, "order_deadline", payload);
+      return ctx.reply(language === "am"
+        ? "✅ የተመረጠው ፓኬጅ ዋጋ በትዕዛዙ ላይ ተመዝግቧል። ፕሮጀክቱ መቼ ያስፈልግዎታል?"
+        : "✅ Your selected package and its price are saved with the request. When do you need the project?",
+        { reply_markup: cancelKeyboard(language) as any });
+    }
     await setSession(ctx.from!.id, "order_budget", payload);
     return ctx.reply(t(language, "askBudget"), { reply_markup: cancelKeyboard(language) as any });
   }
