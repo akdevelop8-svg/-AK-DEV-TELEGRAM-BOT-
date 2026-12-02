@@ -188,6 +188,7 @@ async function answerAssistant(
   language: Language,
   previousTextInteractionId?: string,
   previousImageInteractionId?: string,
+  mode: "normal" | "group_sales" = "normal",
 ): Promise<{ text: string; interactionId?: string; imageData?: string; imageMode: boolean }> {
   if (!config.geminiApiKey) {
     return {
@@ -206,7 +207,9 @@ async function answerAssistant(
   }
   const wantsImage = /(?:generate|create|draw|make).{0,35}(?:image|picture|photo|illustration|logo|poster|banner)|(?:image|picture|photo|illustration|logo|poster|banner).{0,30}(?:generate|create|draw|make)|ምስል|ፎቶ|ስዕል|ሎጎ|ፖስተር|ባነር/i.test(question);
   const model = wantsImage ? config.geminiImageModel : config.geminiModel;
-  const systemInstruction = `You are the friendly, capable AK Develop assistant. Reply in ${language === "am" ? "Amharic" : "English"} unless the user requests another language. Answer general questions helpfully and naturally. You represent AK Develop, whose active services are Website Development and Telegram Bot Development only. Company catalogue: ${catalogue}. Never invent company prices, delivery promises, client counts or portfolio claims. When asked for a quote, guide users to submit a project request; when pricing is absent, say a tailored quote is required. Be clear, respectful, practical and concise. Do not claim that you are a human.`;
+  const systemInstruction = mode === "group_sales"
+    ? `You are AK Develop's friendly group-community representative. Reply in ${language === "am" ? "Amharic" : "English"} (or naturally match the writer's language). Respond directly to the person's actual message like a helpful, confident business owner: conversational, warm, concise, not robotic or pushy. If they clearly need a website or Telegram bot, ask one useful follow-up question about their project and briefly explain how AK Develop can help. Do not paste a generic advertisement, repeat the same pitch, pretend to be the human owner, or claim you are human. Never DM them. Active services: Website Development and Telegram Bot Development only. Catalogue: ${catalogue}. Never invent prices, delivery promises, clients or portfolio claims; say pricing depends on requirements.`
+    : `You are the friendly, capable AK Develop assistant. Reply in ${language === "am" ? "Amharic" : "English"} unless the user requests another language. Answer general questions helpfully and naturally. You represent AK Develop, whose active services are Website Development and Telegram Bot Development only. Company catalogue: ${catalogue}. Never invent company prices, delivery promises, client counts or portfolio claims. When asked for a quote, guide users to submit a project request; when pricing is absent, say a tailored quote is required. Be clear, respectful, practical and concise. Do not claim that you are a human.`;
   const payload: Record<string, unknown> = {
     model,
     input: wantsImage ? `Create a high-quality image based on this request: ${question.slice(0, 1800)}` : question.slice(0, 3000),
@@ -267,12 +270,14 @@ async function maybeReplyToGroupLead(ctx: any, messageText: string): Promise<voi
   if (!signal.test(messageText) || !(await isGroupLeadDetectionEnabled(chatId)) || !(await canReplyToGroupLead(chatId))) return;
   const me = await bot.api.getMe();
   const link = me.username ? `https://t.me/${me.username}?start=group_lead` : "";
-  const reply = ctx.from?.language_code === "am"
-    ? "👋 ድረ-ገጽ ወይም Website ማሰራት ከፈለጉ AK Develop ሊረዳዎት ይችላል። ፍላጎትዎን በቀጥታ ለመላክ ከታች ያለውን ቁልፍ ይጫኑ።"
-    : "👋 Need a website or landing page? AK Develop can help with planning and development. Tap below to share your requirements directly.";
+  const language: Language = ctx.from?.language_code?.toLowerCase().startsWith("am") ? "am" : "en";
+  const aiReply = await answerAssistant(messageText, language, undefined, undefined, "group_sales");
+  const reply = aiReply.text || (language === "am"
+    ? "👋 AK Develop ሊረዳዎት ይችላል። ስለፕሮጀክትዎ ትንሽ ይንገሩን።"
+    : "👋 AK Develop may be able to help. Tell us a little about your project.");
   await ctx.reply(reply, {
     reply_parameters: { message_id: ctx.message.message_id },
-    ...(link ? { reply_markup: keyboard([{ text: "💬 Talk to AK Develop", url: link, style: "primary" }]) as any } : {}),
+    ...(link ? { reply_markup: keyboard([{ text: language === "am" ? "💬 AK Developን ያነጋግሩ" : "💬 Talk to AK Develop", url: link, style: "primary" }]) as any } : {}),
   });
   for (const adminId of config.adminIds) {
     try {
