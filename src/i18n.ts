@@ -3,7 +3,7 @@ export type Language = "am" | "en";
 const messages = {
   en: {
     welcome: "Welcome to *AK Develop* 👋\n\nWe build modern websites and Telegram bots. Explore our work, request a quote, or track an order below.",
-    menu: "Choose what you would like to do:",
+    menu: "🚀 Choose an option below and let’s build something great:",
     services: "🧩 *Our services*\n\nChoose a service to see what is included and request a tailored quote.",
     portfolio: "🏆 *Selected work*\n\nOur latest portfolio projects will appear here. Contact us for relevant examples.",
     noPortfolio: "No public projects have been added yet. The portfolio manager can publish projects from the Supabase database.",
@@ -31,11 +31,11 @@ const messages = {
     quoteSaved: "Quote saved and sent to the customer.",
     statusUpdated: "Order status updated.",
     notFound: "That order could not be found.",
-    help: "Commands: /start — open menu, /pricing — website packages, /language — change language, /myid — show your Telegram ID, /admin — admin panel.",
+    help: "Commands: /start — main menu, /pricing — prices, /language — change language, /myid — Telegram ID.",
   },
   am: {
     welcome: "ወደ *AK Develop* እንኳን በደህና መጡ 👋\n\nዘመናዊ ድረ-ገጾችን እና Telegram ቦቶችን እንገነባለን። ሥራዎቻችንን ይመልከቱ፣ የዋጋ ጥያቄ ይላኩ ወይም ትዕዛዝዎን ይከታተሉ።",
-    menu: "ምን ማድረግ ይፈልጋሉ?",
+    menu: "🚀 ከታች ያለውን አማራጭ ይምረጡ።",
     services: "🧩 *አገልግሎቶቻችን*\n\nዝርዝሩን እና ለእርስዎ የሚስማማ የዋጋ ጥያቄ ለማየት አንዱን ይምረጡ።",
     portfolio: "🏆 *የተመረጡ ሥራዎች*\n\nየቅርብ ጊዜ የፖርትፎሊዮ ሥራዎች እዚህ ይታያሉ።",
     noPortfolio: "እስካሁን ይፋዊ የፖርትፎሊዮ ሥራ አልተጨመረም።",
@@ -63,7 +63,7 @@ const messages = {
     quoteSaved: "የዋጋ ጥቅሱ ተቀምጦ ለደንበኛው ተልኳል።",
     statusUpdated: "የትዕዛዙ ሁኔታ ተቀይሯል።",
     notFound: "ይህ ትዕዛዝ አልተገኘም።",
-    help: "ትእዛዞች፦ /start — ምናሌ፣ /pricing — የድረ-ገጽ ፓኬጆች፣ /language — ቋንቋ፣ /myid — Telegram ID፣ /admin — የአስተዳዳሪ ፓነል።",
+    help: "ትእዛዞች፦ /start — ዋና ምናሌ፣ /pricing — ዋጋዎች፣ /language — ቋንቋ፣ /myid — Telegram ID።",
   },
 } as const;
 
