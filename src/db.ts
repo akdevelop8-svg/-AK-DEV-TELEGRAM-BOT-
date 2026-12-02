@@ -8,11 +8,10 @@ export type SessionState =
   | "order_budget"
   | "order_deadline"
   | "order_attachments"
-  | "assistant"
   | "admin_quote"
   | "admin_service_price"
   | "admin_project_create"
-  | "admin_promo_setup";
+  | "admin_channel_content";
 
 export interface BotSession {
   telegram_id: number;
