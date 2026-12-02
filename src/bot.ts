@@ -69,6 +69,19 @@ bot.use(async (ctx: any, next: () => Promise<void>) => {
     previousMessageId = null;
   }
 
+  const makeButtonsRed = (options: any): any => {
+    if (!options?.reply_markup?.inline_keyboard) return options;
+    return {
+      ...options,
+      reply_markup: {
+        ...options.reply_markup,
+        inline_keyboard: options.reply_markup.inline_keyboard.map((row: any[]) =>
+          row.map((button: any) => ({ ...button, style: "danger" })),
+        ),
+      },
+    };
+  };
+
   const remember = async (sent: any): Promise<any> => {
     if (!sent?.message_id) return sent;
     if (previousMessageId && isCallback) {
@@ -82,10 +95,16 @@ bot.use(async (ctx: any, next: () => Promise<void>) => {
   };
 
   const originalReply = ctx.reply.bind(ctx);
-  ctx.reply = async (...args: any[]) => remember(await originalReply(...args));
+  ctx.reply = async (...args: any[]) => {
+    if (args.length > 1) args[1] = makeButtonsRed(args[1]);
+    return remember(await originalReply(...args));
+  };
   if (typeof ctx.replyWithPhoto === "function") {
     const originalReplyWithPhoto = ctx.replyWithPhoto.bind(ctx);
-    ctx.replyWithPhoto = async (...args: any[]) => remember(await originalReplyWithPhoto(...args));
+    ctx.replyWithPhoto = async (...args: any[]) => {
+      if (args.length > 1) args[1] = makeButtonsRed(args[1]);
+      return remember(await originalReplyWithPhoto(...args));
+    };
   }
   await next();
 });
