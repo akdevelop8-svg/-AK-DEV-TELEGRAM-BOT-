@@ -174,7 +174,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
   ].join(" ");
   const prompt = [
     promotional ? "Create an engaging AK DEVELOP promotional channel post in English." : "Create a useful AK DEVELOP technology or coding knowledge post in English.",
-    lastTopic ? \`Avoid repeating this recent topic: \${lastTopic}.\` : "Choose a clear, useful topic.",
+    lastTopic ? `Avoid repeating this recent topic: ${lastTopic}.` : "Choose a clear, useful topic.",
     "Return only the final post. Do not add writing notes or explain your process.",
   ].join("\n");
   const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
@@ -188,7 +188,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     }),
   });
   const data = await response.json() as { output_text?: string; error?: { message?: string } };
-  if (!response.ok) throw new Error(data.error?.message || \`Gemini returned HTTP \${response.status}\`);
+  if (!response.ok) throw new Error(data.error?.message || `Gemini returned HTTP ${response.status}`);
   const text = data.output_text?.trim();
   if (!text) throw new Error("Gemini returned an empty channel post.");
   const topic = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.replace(/^[:#*🎯📌✨🚀💡🧠🛠️📣\s]+/, "").slice(0, 180) || "AK DEVELOP technology post";
@@ -197,7 +197,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
   let imageMimeType: string | undefined;
   const imagePrompt = [
     "Create one premium 16:9 landscape social-media artwork for AK DEVELOP, a modern web development and Telegram automation studio.",
-    \`Visual topic: \${topic}.\`,
+    `Visual topic: ${topic}.`,
     promotional
       ? "Showcase a modern website and a Telegram business bot as elegant visual concepts."
       : "Create a clear visual metaphor that makes the technology or coding topic easy to understand.",
@@ -207,7 +207,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
   ].join(" ");
   try {
     const imageResponse = await fetch(
-      \`https://generativelanguage.googleapis.com/v1beta/models/\${encodeURIComponent(config.geminiImageModel)}:generateContent\`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.geminiImageModel)}:generateContent`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": config.geminiApiKey },
@@ -225,7 +225,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
       error?: { message?: string };
       candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }> } }>;
     };
-    if (!imageResponse.ok) throw new Error(imageData.error?.message || \`Image model returned HTTP \${imageResponse.status}\`);
+    if (!imageResponse.ok) throw new Error(imageData.error?.message || `Image model returned HTTP ${imageResponse.status}`);
     const imagePart = imageData.candidates?.[0]?.content?.parts?.find((part) => part.inlineData?.data);
     const base64 = imagePart?.inlineData?.data;
     if (!base64) throw new Error("Image model returned no image data.");
