@@ -12,24 +12,22 @@ export interface InlineKeyboardMarkup {
 export const keyboard = (...rows: InlineButton[][]): InlineKeyboardMarkup => ({
   inline_keyboard: rows.map((row) => row.map((button) => ({
     ...button,
-    style: "danger" as ButtonStyle,
+    style: button.style ?? "primary",
   }))),
 });
 
 export const homeKeyboard = (_language: "am" | "en"): InlineKeyboardMarkup =>
   keyboard(
+    [{ text: "🚀 ORDER NOW", callback_data: "menu:order", style: "success" }],
     [
-      { text: "📝 ORDER", callback_data: "menu:order", style: "success" },
       { text: "🏆 OUR JOB", callback_data: "menu:portfolio", style: "primary" },
+      { text: "💎 PRICE", callback_data: "menu:pricing", style: "danger" },
     ],
-    [
-      { text: "💎 PRICE", callback_data: "menu:pricing", style: "success" },
-      { text: "📞 CONTACT", callback_data: "menu:contact", style: "primary" },
-    ],
+    [{ text: "📞 CONTACT", callback_data: "menu:contact", style: "success" }],
   );
 
 export const languageKeyboard = (): InlineKeyboardMarkup => keyboard(
-  [{ text: "አማርኛ", callback_data: "lang:am", style: "primary" }, { text: "English", callback_data: "lang:en", style: "primary" }],
+  [{ text: "አማርኛ", callback_data: "lang:am", style: "primary" }, { text: "English", callback_data: "lang:en", style: "success" }],
 );
 
 export const cancelKeyboard = (language: "am" | "en"): InlineKeyboardMarkup => keyboard([
@@ -38,6 +36,6 @@ export const cancelKeyboard = (language: "am" | "en"): InlineKeyboardMarkup => k
 
 export const submitOrderKeyboard = (language: "am" | "en"): InlineKeyboardMarkup => keyboard(
   [{ text: language === "am" ? "✅ ትዕዛዝ ላክ" : "✅ Submit order", callback_data: "order:submit", style: "success" }],
-  [{ text: language === "am" ? "አባሪዎችን ዝለል" : "Skip attachments", callback_data: "order:skipfiles" }],
+  [{ text: language === "am" ? "አባሪዎችን ዝለል" : "Skip attachments", callback_data: "order:skipfiles", style: "primary" }],
   [{ text: language === "am" ? "✖ ሰርዝ" : "✖ Cancel", callback_data: "flow:cancel", style: "danger" }],
 );
