@@ -18,11 +18,5 @@
         }
       ]
     }
-  ],
-  "crons": [
-    {
-      "path": "/api/cron-promotions",
-      "schedule": "0 */3 * * *"
-    }
   ]
 }
