@@ -1,4 +1,4 @@
-import { Bot, InputFile, webhookCallback } from "grammy";
+import { Bot, webhookCallback } from "grammy";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
 import {
@@ -6,10 +6,6 @@ import {
   clearSession,
   getPromotionContent,
   savePromotionContent,
-  setGroupPromotion,
-  setGroupLeadDetection,
-  isGroupLeadDetectionEnabled,
-  canReplyToGroupLead,
   createOrderRecord,
   databaseReady,
   ensureCustomer,
@@ -17,7 +13,6 @@ import {
   getOrder,
   getService,
   getSession,
-  listCustomerOrders,
   listPortfolio,
   listAllPortfolio,
   listAllServices,
@@ -148,11 +143,13 @@ async function showServices(ctx: any, language: Language): Promise<void> {
     });
     return;
   }
-  const rows = services.map((service) => [{
-    text: language === "am" ? service.title_am || service.title_en : service.title_en || service.slug,
+  const visibleChoices = services.filter((service) => service.slug === "website" || service.slug === "bot");
+  const rows = visibleChoices.map((service) => [{
+    text: service.slug === "website" ? "🌐 WEBSITE DEVELOPMENT" : "🤖 TELEGRAM BOT DEVELOPMENT",
     callback_data: `service:${service.slug}`,
     style: "primary" as const,
   }]);
+  if (!rows.length) return ctx.reply(language === "am" ? "አገልግሎቶች ለጊዜው ዝግ ናቸው።" : "Services are temporarily unavailable.");
   rows.push([{ text: language === "am" ? "🏠 ዋና ምናሌ" : "🏠 Main menu", callback_data: "menu:home", style: "primary" as const }]);
   await ctx.reply(t(language, "services"), { reply_markup: { inline_keyboard: rows } as any, parse_mode: "Markdown" });
 }
@@ -187,7 +184,7 @@ async function showService(ctx: any, language: Language, slug: string): Promise<
   });
 }
 
-async function answerAssistant(
+bot.command("start", async (ctx) => {
   question: string,
   language: Language,
   previousTextInteractionId?: string,
@@ -338,7 +335,16 @@ async function sendWebsitePricing(ctx: any, language: Language): Promise<void> {
     style: item.id === "pro" ? ("success" as const) : ("primary" as const),
   }]);
   rows.push([{ text: language === "am" ? "🏠 ዋና ምናሌ" : "🏠 Main menu", callback_data: "menu:home", style: "primary" }]);
-  await ctx.reply(formatWebsitePricing(language), { reply_markup: { inline_keyboard: rows } as any });
+  rows.push([{
+    text: language === "am" ? "🤖 TELEGRAM BOT • ዋጋ ጠይቅ" : "🤖 TELEGRAM BOT • Request a quote",
+    callback_data: "order:bot",
+    style: "success",
+  }]);
+  rows.push([{ text: language === "am" ? "🏠 ዋና ምናሌ" : "🏠 Main menu", callback_data: "menu:home" }]);
+  const botNote = language === "am"
+    ? "\\n\\n🤖 *Telegram Bot Development*\\nዋጋው በሚፈለጉት ባህሪያትና በፕሮጀክቱ ውስብስብነት ይወሰናል። ትክክለኛ ዋጋ ለማግኘት ORDER ይጫኑ።"
+    : "\\n\\n🤖 *Telegram Bot Development*\\nPricing is based on the features and complexity required. Choose ORDER to request a tailored quote.";
+  await ctx.reply(formatWebsitePricing(language) + botNote, { reply_markup: { inline_keyboard: rows } as any, parse_mode: "Markdown" });
 }
 
 bot.command("pricing", async (ctx) => {
@@ -413,23 +419,35 @@ bot.callbackQuery("menu:portfolio", async (ctx) => {
     try { projects = await listPortfolio(); } catch (error) { console.error("Portfolio read failed:", error); }
   }
   if (!projects.length) {
-    const links = config.websiteUrl ? `\n\n${config.websiteUrl}` : "";
-    await ctx.reply(`${t(language, "portfolio")}\n\n${t(language, "noPortfolio")}${links}`, { reply_markup: keyboard([{ text: language === "am" ? "📝 ፕሮጀክት ይጠይቁ" : "📝 Request a project", callback_data: "menu:order", style: "success" }]) as any });
+    const links = config.websiteUrl ? `\\n\\n🌐 Portfolio: ${config.websiteUrl}` : "";
+    await ctx.reply(`${t(language, "portfolio")}\\n\\n${t(language, "noPortfolio")}${links}`, {
+      reply_markup: keyboard([{ text: "📝 ORDER", callback_data: "menu:order", style: "success" }]) as any,
+    });
     return;
   }
-  await ctx.reply(t(language, "portfolio"), { parse_mode: "Markdown" });
-  for (const project of projects) {
-    const projectButtons: Array<{ text: string; url: string }> = [];
-    if (project.demo_url) projectButtons.push({ text: language === "am" ? "ዴሞ ይመልከቱ" : "View demo", url: project.demo_url });
-    if (project.video_url) projectButtons.push({ text: language === "am" ? "▶ ቪዲዮ ይመልከቱ" : "▶ Watch video", url: project.video_url });
-    const buttons = projectButtons.length ? keyboard(...projectButtons.map((button) => [button])) : undefined;
-    const caption = `*${safeText(project.title)}*\n${safeText(project.description)}\nCategory: ${safeText(project.category)}`;
-    if (project.cover_url) {
-      await ctx.replyWithPhoto(project.cover_url, { caption, parse_mode: "Markdown", reply_markup: buttons as any });
-    } else {
-      await ctx.reply(caption, { parse_mode: "Markdown", reply_markup: buttons as any });
-    }
-  }
+  const projectLines = projects.slice(0, 12).map((project, index) => {
+    const title = safeText(project.title).slice(0, 80);
+    const category = safeText(project.category).slice(0, 60);
+    const description = safeText(project.description).replace(/\\s+/g, " ").slice(0, 190);
+    const links = [
+      project.demo_url ? `🔗 ${String(project.demo_url).slice(0, 220)}` : "",
+      project.video_url ? `🎬 ${String(project.video_url).slice(0, 220)}` : "",
+    ].filter(Boolean).join("\\n");
+    return [`${index + 1}. 🚀 ${title}`, category ? `🏷 ${category}` : "", description, links].filter(Boolean).join("\\n");
+  });
+  const heading = language === "am"
+    ? "🏆 AK DEVELOP • የሰራናቸው ፕሮጀክቶች"
+    : "🏆 AK DEVELOP • OUR WORK";
+  const intro = language === "am"
+    ? "ከታች ያሉትን ፕሮጀክቶች በአንድ ቦታ ይመልከቱ።"
+    : "Explore our selected projects in one place.";
+  const message = [heading, intro, ...projectLines, "💬 Need something similar? Choose ORDER."].join("\\n\\n");
+  const demoButtons = projects.slice(0, 8).filter((project) => project.demo_url).map((project) => [{
+    text: `🌐 ${safeText(project.title).slice(0, 45)}`,
+    url: String(project.demo_url),
+  }]);
+  demoButtons.push([{ text: "📝 ORDER", callback_data: "menu:order", style: "success" }]);
+  await ctx.reply(message.slice(0, 3900), { reply_markup: keyboard(...demoButtons) as any });
 });
 
 bot.callbackQuery("menu:order", async (ctx) => {
@@ -487,56 +505,6 @@ bot.callbackQuery(/^order:([a-z0-9_-]+)$/, async (ctx) => {
   }
   await setSession(ctx.from!.id, "order_details", { service_slug: slug, attachments: [], idempotency_key: randomUUID() });
   await ctx.reply(t(language, "orderStart"), { reply_markup: cancelKeyboard(language) as any });
-});
-
-bot.callbackQuery("menu:track", async (ctx) => {
-  await ctx.answerCallbackQuery();
-  const language = await languageFor(ctx.from!.id);
-  if (!databaseReady()) return ctx.reply(t(language, "noDatabase"));
-  try {
-    const orders = await listCustomerOrders(ctx.from!.id);
-    if (!orders.length) return ctx.reply(t(language, "trackEmpty"));
-    const rows = orders.map((order) => [{
-      text: `${order.service_slug} • ${order.status} • ${new Date(order.created_at).toLocaleDateString()}`,
-      callback_data: `track:${order.id}`,
-    }]);
-    await ctx.reply(t(language, "trackTitle"), { reply_markup: { inline_keyboard: rows } as any, parse_mode: "Markdown" });
-  } catch (error) {
-    console.error("Customer order lookup failed:", error);
-    await ctx.reply(t(language, "orderFailed"));
-  }
-});
-
-bot.callbackQuery(/^track:([0-9a-f-]{36})$/i, async (ctx) => {
-  await ctx.answerCallbackQuery();
-  const language = await languageFor(ctx.from!.id);
-  try {
-    const order = await getOrder(ctx.match[1], ctx.from!.id);
-    if (!order) return ctx.reply(t(language, "notFound"));
-    const statusText = {
-      received: language === "am" ? "ተቀብለናል" : "Received",
-      accepted: language === "am" ? "ተቀባይነት አግኝቷል" : "Accepted",
-      in_progress: language === "am" ? "በሂደት ላይ" : "In progress",
-      quoted: language === "am" ? "የዋጋ ጥቅስ ተልኳል" : "Quote sent",
-      completed: language === "am" ? "ተጠናቋል" : "Completed",
-      rejected: language === "am" ? "አልተቀበለም" : "Not accepted",
-    } as Record<string, string>;
-    const quote = order.quote_text ? `\n\nQuote: ${safeText(order.quote_text)}` : "";
-    await ctx.reply(`📦 ${order.service_slug}\n${t(language, "status")}: ${statusText[order.status] ?? order.status}${quote}\nReference: ${order.id}`);
-  } catch (error) {
-    console.error("Order detail lookup failed:", error);
-    await ctx.reply(t(language, "orderFailed"));
-  }
-});
-
-bot.callbackQuery("menu:assistant", async (ctx) => {
-  await ctx.answerCallbackQuery();
-  const language = await languageFor(ctx.from!.id);
-  if (!databaseReady()) return ctx.reply(language === "am"
-    ? "AI ረዳቱን ለማስኬድ የSupabase የsession ማከማቻ ማዋቀር ያስፈልጋል።"
-    : "The AI assistant needs Supabase session storage. Configure the database first.");
-  await setSession(ctx.from!.id, "assistant", {});
-  await ctx.reply(t(language, "assistant"), { reply_markup: cancelKeyboard(language) as any });
 });
 
 bot.callbackQuery("menu:contact", async (ctx) => {
@@ -778,62 +746,53 @@ bot.callbackQuery(/^admin:quote:([0-9a-f-]{36})$/i, async (ctx) => {
   await ctx.reply(t(language, "quotePrompt"), { reply_markup: cancelKeyboard(language) as any });
 });
 
-bot.command("promo_set", async (ctx) => {
+bot.command("channel_content", async (ctx) => {
   if (!ctx.from) return;
-  if (!isAdmin(ctx.from.id)) return ctx.reply(t(await languageFor(ctx.from.id), "adminOnly"));
-  if (ctx.chat.type !== "private") return ctx.reply("🔐 Please send /promo_set to the bot in a private chat.");
+  const language = await languageFor(ctx.from.id);
+  if (!isAdmin(ctx.from.id)) return ctx.reply(t(language, "adminOnly"));
+  if (ctx.chat.type !== "private") return ctx.reply("🔐 Send /channel_content to the bot in a private chat.");
   await touchCustomer(ctx.from);
-  await setSession(ctx.from.id, "admin_promo_setup", {});
-  await ctx.reply("📣 Send one promotional photo with its caption. This will be used only in groups where a group admin enables /promo_enable.");
+  await setSession(ctx.from.id, "admin_channel_content", {});
+  return ctx.reply("📣 Send the channel post as plain text, or send one photo with a caption. Then publish it with /channel_post @YourChannel.");
 });
 
-bot.command("promo_enable", async (ctx) => {
-  if (!ctx.from || (ctx.chat.type !== "group" && ctx.chat.type !== "supergroup")) return ctx.reply("Use /promo_enable inside a group.");
-  if (!(await isGroupAdministrator(ctx.chat.id, ctx.from.id))) return ctx.reply("🔐 A group administrator must enable scheduled promotions.");
+bot.command("channel_post", async (ctx) => {
+  if (!ctx.from) return;
+  const language = await languageFor(ctx.from.id);
+  if (!isAdmin(ctx.from.id)) return ctx.reply(t(language, "adminOnly"));
+  if (ctx.chat.type !== "private") return ctx.reply("🔐 Send /channel_post to the bot in a private chat.");
+  const target = String(ctx.match ?? "").trim().split(/\\s+/)[0];
+  if (!target || (!/^@[A-Za-z0-9_]{5,}$/.test(target) && !/^-100\\d+$/.test(target))) {
+    return ctx.reply("Use: /channel_post @YourChannel\\nExample: /channel_post @akdevelopchannel");
+  }
   try {
     const content = await getPromotionContent();
-    if (!content || (!content.photo_file_id && !content.caption)) return ctx.reply("No promotion saved yet. The bot owner must send /promo_set privately first.");
-    await setGroupPromotion(ctx.chat.id, ctx.chat.title ?? "Telegram group", true);
-    return ctx.reply("✅ Scheduled promotion enabled for this group. The first post is due in 3 hours; use /promo_now to post immediately.");
-  } catch (error) { console.error("Enable group promo failed:", error); return ctx.reply("⚠️ Could not enable promotions."); }
-});
-
-bot.command("promo_disable", async (ctx) => {
-  if (!ctx.from || (ctx.chat.type !== "group" && ctx.chat.type !== "supergroup")) return ctx.reply("Use /promo_disable inside the group.");
-  if (!(await isGroupAdministrator(ctx.chat.id, ctx.from.id))) return ctx.reply("🔐 A group administrator must disable promotions.");
-  await setGroupPromotion(ctx.chat.id, ctx.chat.title ?? "Telegram group", false);
-  return ctx.reply("🛑 Scheduled promotions are disabled in this group.");
-});
-
-bot.command("promo_now", async (ctx) => {
-  if (!ctx.from || (ctx.chat.type !== "group" && ctx.chat.type !== "supergroup")) return;
-  if (!(await isGroupAdministrator(ctx.chat.id, ctx.from.id))) return ctx.reply("🔐 Group admin only.");
-  try { await sendPromotion(ctx.chat.id); return ctx.reply("✅ Promotion sent."); }
-  catch (error) { console.error("Manual group promo failed:", error); return ctx.reply("⚠️ No promotion saved yet. Send /promo_set privately first."); }
-});
-
-bot.command("leads_enable", async (ctx) => {
-  if (!ctx.from || (ctx.chat.type !== "group" && ctx.chat.type !== "supergroup")) return;
-  if (!(await isGroupAdministrator(ctx.chat.id, ctx.from.id))) return ctx.reply("🔐 Group admin only.");
-  await setGroupLeadDetection(ctx.chat.id, ctx.chat.title ?? "Telegram group", true);
-  return ctx.reply("✅ Opt-in lead replies enabled. The bot only answers clear requests for website/web-development help; it will not DM group members.");
-});
-
-bot.command("leads_disable", async (ctx) => {
-  if (!ctx.from || (ctx.chat.type !== "group" && ctx.chat.type !== "supergroup")) return;
-  if (!(await isGroupAdministrator(ctx.chat.id, ctx.from.id))) return ctx.reply("🔐 Group admin only.");
-  await setGroupLeadDetection(ctx.chat.id, ctx.chat.title ?? "Telegram group", false);
-  return ctx.reply("🛑 Lead replies are disabled in this group.");
+    if (!content || (!content.caption && !content.photo_file_id)) {
+      return ctx.reply("No channel post is saved. First send /channel_content and provide the text or photo.");
+    }
+    const channel = await bot.api.getChat(target);
+    if (channel.type !== "channel") return ctx.reply("That destination is not a Telegram channel.");
+    const me = await bot.api.getMe();
+    const membership = await bot.api.getChatMember(channel.id, me.id);
+    if (membership.status !== "administrator" || !("can_post_messages" in membership) || !membership.can_post_messages) {
+      return ctx.reply("⚠️ Add this bot as a channel administrator and enable the permission to Post Messages, then try again.");
+    }
+    if (content.photo_file_id) {
+      await bot.api.sendPhoto(channel.id, content.photo_file_id, { caption: content.caption.slice(0, 1000) || undefined });
+    } else {
+      await bot.api.sendMessage(channel.id, content.caption.slice(0, 4000));
+    }
+    return ctx.reply(`✅ Published successfully to ${safeText(channel.title)}.`);
+  } catch (error) {
+    console.error("Channel post failed:", error);
+    return ctx.reply("⚠️ Could not publish. Check that the bot is an admin in the channel and has Post Messages permission.");
+  }
 });
 
 bot.on("message:text", async (ctx) => {
   if (!ctx.from) return;
   const text = ctx.message.text.trim();
-  if (ctx.chat.type === "group" || ctx.chat.type === "supergroup") {
-    if (!text.startsWith("/")) await maybeReplyToGroupLead(ctx, text);
-    return;
-  }
-  if (text.startsWith("/")) return;
+  if (ctx.chat.type !== "private" || text.startsWith("/")) return;
   const language = await languageFor(ctx.from!.id);
   if (!databaseReady()) return ctx.reply(t(language, "unknown"));
   let session;
@@ -843,23 +802,16 @@ bot.on("message:text", async (ctx) => {
   }
   if (!session || session.state === "idle") return ctx.reply(t(language, "unknown"));
 
-  if (session.state === "assistant") {
-    const previousTextId = String(session.payload.previous_text_interaction_id ?? "") || undefined;
-    const previousImageId = String(session.payload.previous_image_interaction_id ?? "") || undefined;
-    const answer = await answerAssistant(text, language, previousTextId, previousImageId);
-    const nextPayload = { ...session.payload };
-    if (answer.interactionId) {
-      if (answer.imageMode) nextPayload.previous_image_interaction_id = answer.interactionId;
-      else nextPayload.previous_text_interaction_id = answer.interactionId;
-      await setSession(ctx.from!.id, "assistant", nextPayload);
+  if (session.state === "admin_channel_content") {
+    if (!isAdmin(ctx.from!.id)) return ctx.reply(t(language, "adminOnly"));
+    try {
+      await savePromotionContent(null, text.slice(0, 4000));
+      await clearSession(ctx.from!.id);
+      return ctx.reply("✅ Channel text saved. Publish it with /channel_post @YourChannel.");
+    } catch (error) {
+      console.error("Channel text save failed:", error);
+      return ctx.reply(t(language, "orderFailed"));
     }
-    if (answer.imageData) {
-      try {
-        const file = new InputFile(Buffer.from(answer.imageData, "base64"), "ak-develop-ai-image.png");
-        return ctx.replyWithPhoto(file, { caption: answer.text.slice(0, 900), reply_markup: cancelKeyboard(language) as any });
-      } catch (error) { console.error("Generated image send failed:", error); }
-    }
-    return ctx.reply(answer.text, { reply_markup: cancelKeyboard(language) as any });
   }
 
   if (session.state === "admin_quote") {
@@ -936,17 +888,19 @@ bot.on("message:text", async (ctx) => {
 });
 
 bot.on(["message:photo", "message:video", "message:document"], async (ctx) => {
-  if (!ctx.from || !databaseReady()) return;
+  if (!ctx.from || ctx.chat.type !== "private" || !databaseReady()) return;
   try {
     const session = await getSession(ctx.from!.id);
-    if (session?.state === "admin_promo_setup") {
+    if (session?.state === "admin_channel_content") {
       if (!isAdmin(ctx.from!.id)) return ctx.reply(t(await languageFor(ctx.from!.id), "adminOnly"));
       const message = ctx.message;
-      if (!("photo" in message) || !message.photo?.length) return ctx.reply("Please send one photo with a caption.");
+      if (!("photo" in message) || !message.photo?.length) {
+        return ctx.reply("Please send a photo with a caption, or send plain text instead.");
+      }
       const photo = message.photo[message.photo.length - 1];
       await savePromotionContent(photo.file_id, "caption" in message ? (message.caption ?? "") : "");
       await clearSession(ctx.from!.id);
-      return ctx.reply("✅ Promotion photo and caption saved. A group admin can now use /promo_enable in an opted-in group.");
+      return ctx.reply("✅ Channel photo and caption saved. Publish it with /channel_post @YourChannel.");
     }
     if (!session || session.state !== "order_attachments") return;
     const message = ctx.message;
