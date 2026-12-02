@@ -392,11 +392,16 @@ export async function markBotChannelPublished(chatId: number, topic: string): Pr
   const current = await getBotChannel(chatId);
   if (!current) throw new Error("Channel is no longer registered.");
   const now = new Date();
+  // The Vercel Hobby cron runs at 09:00 UTC. Set the next due time just before
+  // that daily run so a post sent a few seconds after 09:00 is not skipped for a day.
+  const nextPostAt = new Date(now);
+  nextPostAt.setUTCDate(nextPostAt.getUTCDate() + 1);
+  nextPostAt.setUTCHours(8, 55, 0, 0);
   const { error } = await db().from("bot_channels").update({
     posts_count: (current.posts_count ?? 0) + 1,
     last_topic: topic.slice(0, 180),
     last_published_at: now.toISOString(),
-    next_post_at: new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString(),
+    next_post_at: nextPostAt.toISOString(),
     updated_at: now.toISOString(),
   }).eq("chat_id", chatId);
   if (error) throw error;
