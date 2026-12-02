@@ -246,7 +246,7 @@ async function answerAssistant(
   try {
     const requestModels = wantsImage
       ? [model]
-      : [model, model === "gemini-3.1-flash-lite" ? "gemini-3.8-flash" : "gemini-3.1-flash-lite"];
+      : [model, model === "gemini-3.5-flash-lite" ? "gemini-3.1-flash-lite" : "gemini-3.5-flash-lite"];
     let response: Response | undefined;
     let data: { id?: string; output_text?: string; output_image?: { data?: string; mime_type?: string }; error?: { message?: string } } | undefined;
     for (let index = 0; index < requestModels.length; index += 1) {
