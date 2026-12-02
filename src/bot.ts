@@ -207,7 +207,7 @@ async function sendWebsitePricing(ctx: any, language: Language): Promise<void> {
     callback_data: "order:bot",
     style: "success",
   }]);
-  rows.push([{ text: language === "am" ? "🏠 ዋና ምናሌ" : "🏠 Main menu", callback_data: "menu:home" }]);
+  rows.push([{ text: language === "am" ? "🏠 ዋና ምናሌ" : "🏠 Main menu", callback_data: "menu:home", style: "primary" }]);
   const botNote = language === "am"
     ? "\\n\\n🤖 *Telegram Bot Development*\\nዋጋው በሚፈለጉት ባህሪያትና በፕሮጀክቱ ውስብስብነት ይወሰናል። ትክክለኛ ዋጋ ለማግኘት ORDER ይጫኑ።"
     : "\\n\\n🤖 *Telegram Bot Development*\\nPricing is based on the features and complexity required. Choose ORDER to request a tailored quote.";
