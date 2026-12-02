@@ -310,7 +310,7 @@ bot.callbackQuery("menu:portfolio", async (ctx) => {
     ? "ከታች ያሉትን ፕሮጀክቶች በአንድ ቦታ ይመልከቱ።"
     : "Explore our selected projects in one place.";
   const message = [heading, intro, ...projectLines, "💬 Need something similar? Choose ORDER."].join("\\n\\n");
-  const demoButtons = projects.slice(0, 8).filter((project) => project.demo_url).map((project) => [{
+  const demoButtons: Array<Array<{ text: string; url?: string; callback_data?: string; style?: "primary" | "success" | "danger" }>> = projects.slice(0, 8).filter((project) => project.demo_url).map((project) => [{
     text: `🌐 ${safeText(project.title).slice(0, 45)}`,
     url: String(project.demo_url),
   }]);
