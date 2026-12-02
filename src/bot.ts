@@ -202,7 +202,6 @@ async function sendWebsitePricing(ctx: any, language: Language): Promise<void> {
     callback_data: `package:${item.id}`,
     style: item.id === "pro" ? ("success" as const) : ("primary" as const),
   }]);
-  rows.push([{ text: language === "am" ? "🏠 ዋና ምናሌ" : "🏠 Main menu", callback_data: "menu:home", style: "primary" }]);
   rows.push([{
     text: language === "am" ? "🤖 TELEGRAM BOT • ዋጋ ጠይቅ" : "🤖 TELEGRAM BOT • Request a quote",
     callback_data: "order:bot",
