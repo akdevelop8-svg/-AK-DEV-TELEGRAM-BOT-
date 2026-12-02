@@ -12,7 +12,7 @@ A bilingual (Amharic/English) Telegram bot for the AK Develop portfolio and serv
 - Persistent customer order tracking.
 - Admin order inbox with accept, reject, in-progress, complete and quote actions.
 - In-bot service visibility and starting-price management, portfolio publishing/hiding and project creation, plus overview reports.
-- Gemini-powered AI assistant for general questions, project guidance, company profile and exact website-package pricing (requires `GEMINI_API_KEY`). Image generation requires a separately configured paid image model.
+- Gemini-powered AI assistant for general questions, project guidance, company profile and exact website-package pricing (requires `GEMINI_API_KEY`); transient API errors fall back to an alternate free-tier text model. Image generation requires a separately configured paid image model.
 - Telegram webhook secret validation and a health endpoint.
 - Telegram Bot API button styles: blue (`primary`), green (`success`) and red (`danger`) where the user's Telegram client supports them.
 
