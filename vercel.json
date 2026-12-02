@@ -3,9 +3,6 @@
   "functions": {
     "api/telegram.ts": {
       "maxDuration": 30
-    },
-    "api/cron-promotions.ts": {
-      "maxDuration": 30
     }
   },
   "headers": [
