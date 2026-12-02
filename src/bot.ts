@@ -4,8 +4,13 @@ import { config } from "./config.js";
 import {
   changeOrderStatus,
   clearSession,
-  getPromotionContent,
-  savePromotionContent,
+  getLastBotMessageId,
+  setLastBotMessageId,
+  listBotChannels,
+  addBotChannel,
+  setBotChannelEnabled,
+  removeBotChannel,
+  markBotChannelPublished,
   createOrderRecord,
   databaseReady,
   ensureCustomer,
@@ -32,6 +37,58 @@ import { formatWebsitePricing, getWebsitePackage, websitePackages } from "./pric
 
 export const bot = new Bot(config.botToken);
 const localLanguages = new Map<number, Language>();
+
+// Keep the public command menu short. /admin remains callable only by configured admins,
+// but is deliberately omitted from every public command list.
+const publicCommands = [
+  { command: "start", description: "Open the AK DEVELOP menu" },
+  { command: "help", description: "How to use this bot" },
+];
+void Promise.all([
+  bot.api.setMyCommands(publicCommands, { scope: { type: "default" } }),
+  bot.api.setMyCommands(publicCommands, { scope: { type: "all_private_chats" } }),
+]).catch((error) => console.error("Could not sync public Telegram commands:", error));
+
+// In private chats, remove the previous bot reply before the next text/photo response.
+// For inline-button callbacks, keep the clicked message until the replacement is sent.
+bot.use(async (ctx: any, next: () => Promise<void>) => {
+  const userId = ctx.from?.id;
+  const chatId = ctx.chat?.id;
+  if (!userId || !chatId || ctx.chat?.type !== "private" || !databaseReady()) return next();
+
+  let previousMessageId: number | null = null;
+  try { previousMessageId = await getLastBotMessageId(userId); }
+  catch (error) { console.error("Could not read previous bot message:", error); }
+
+  const isCallback = Boolean(ctx.callbackQuery);
+  if (previousMessageId && !isCallback) {
+    try { await bot.api.deleteMessage(chatId, previousMessageId); }
+    catch (error) { console.warn("Previous bot message was already unavailable:", error); }
+    try { await setLastBotMessageId(userId, null); }
+    catch (error) { console.error("Could not clear previous bot message id:", error); }
+    previousMessageId = null;
+  }
+
+  const remember = async (sent: any): Promise<any> => {
+    if (!sent?.message_id) return sent;
+    if (previousMessageId && isCallback) {
+      try { await bot.api.deleteMessage(chatId, previousMessageId); }
+      catch (error) { console.warn("Clicked bot message could not be deleted:", error); }
+    }
+    try { await setLastBotMessageId(userId, sent.message_id); }
+    catch (error) { console.error("Could not save latest bot message id:", error); }
+    previousMessageId = sent.message_id;
+    return sent;
+  };
+
+  const originalReply = ctx.reply.bind(ctx);
+  ctx.reply = async (...args: any[]) => remember(await originalReply(...args));
+  if (typeof ctx.replyWithPhoto === "function") {
+    const originalReplyWithPhoto = ctx.replyWithPhoto.bind(ctx);
+    ctx.replyWithPhoto = async (...args: any[]) => remember(await originalReplyWithPhoto(...args));
+  }
+  await next();
+});
 
 const isAdmin = (telegramId: number): boolean => config.adminIds.includes(telegramId);
 const safeText = (value: unknown): string => String(value ?? "").replace(/[<>]/g, "").slice(0, 3500);
@@ -72,6 +129,45 @@ async function touchCustomer(user: { id: number; first_name?: string; last_name?
   }
 }
 
+
+export async function generateChannelPost(postsCount: number, lastTopic: string | null): Promise<{ text: string; topic: string }> {
+  if (!config.geminiApiKey) throw new Error("GEMINI_API_KEY is not configured.");
+  const promotional = postsCount % 4 === 3;
+  const systemInstruction = [
+    "You are the editorial writer for AK DEVELOP's official Telegram channel.",
+    "Write a ready-to-publish Telegram post, not a conversation or a reply.",
+    "Write naturally in Amharic first, followed by a concise English version.",
+    "Use tasteful emojis, short paragraphs, and readable headings. Keep the whole post under 1,300 characters.",
+    "Never invent client names, testimonials, results, prices, statistics, dates, breaking news, or unsupported facts.",
+    "For coding posts, provide only short, syntactically correct code snippets and explain what they do.",
+    "Do not include fake citations or claim that you tested code unless you actually did.",
+    promotional
+      ? "This is a promotional post: naturally promote AK DEVELOP's Website Development and Telegram Bot Development services. Invite readers to contact @ak_develop2 for a project quote. Do not invent prices or guarantees."
+      : "This is an educational post: teach one useful evergreen topic about technology, coding, software engineering, web development, Telegram bots, or practical AI use. Give one actionable tip.",
+  ].join(" ");
+  const prompt = [
+    promotional ? "Create today's AK DEVELOP promotional channel post." : "Create today's AK DEVELOP technology/coding knowledge post.",
+    lastTopic ? `Avoid repeating this recent topic: ${lastTopic}.` : "Choose a clear, useful topic.",
+    "Return only the final post. Do not add writing notes or explain your process.",
+  ].join("\\n");
+  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": config.geminiApiKey },
+    body: JSON.stringify({
+      model: config.geminiModel,
+      input: prompt,
+      system_instruction: systemInstruction,
+      store: false,
+    }),
+  });
+  const data = await response.json() as { output_text?: string; error?: { message?: string } };
+  if (!response.ok) throw new Error(data.error?.message || `Gemini returned HTTP ${response.status}`);
+  const text = data.output_text?.trim();
+  if (!text) throw new Error("Gemini returned an empty channel post.");
+  const topic = text.split(/\\r?\\n/).map((line) => line.trim()).find(Boolean)?.replace(/^[:#*🎯📌✨🚀💡🧠🛠️📣\s]+/, "").slice(0, 180) || "AK DEVELOP technology post";
+  return { text: text.slice(0, 3900), topic };
+}
+
 async function replyHome(ctx: any, language: Language): Promise<void> {
   await ctx.reply(t(language, "menu"), { reply_markup: homeKeyboard(language) as any });
 }
@@ -82,6 +178,7 @@ async function showAdminPanel(ctx: any, language: Language): Promise<void> {
       [{ text: language === "am" ? "📥 የቅርብ ትዕዛዞች" : "📥 Recent orders", callback_data: "admin:orders", style: "primary" }],
       [{ text: language === "am" ? "🧩 አገልግሎትና ዋጋ" : "🧩 Services & prices", callback_data: "admin:services" }, { text: language === "am" ? "🏆 ፖርትፎሊዮ" : "🏆 Portfolio", callback_data: "admin:portfolio" }],
       [{ text: language === "am" ? "📊 ሪፖርት" : "📊 Reports", callback_data: "admin:stats" }],
+      [{ text: language === "am" ? "📣 የቻናል ፖስት አስተዳደር" : "📣 Channel publishing", callback_data: "admin:channels" }],
       [{ text: language === "am" ? "🏠 ዋና ምናሌ" : "🏠 Main menu", callback_data: "menu:home" }],
     ) as any,
   });
@@ -186,14 +283,23 @@ async function showService(ctx: any, language: Language, slug: string): Promise<
 
 bot.command("start", async (ctx) => {
   if (!ctx.from) return;
-  await touchCustomer(ctx.from!);
-  const language = await languageFor(ctx.from!.id);
+  await touchCustomer(ctx.from);
+  const language = await languageFor(ctx.from.id);
   const logoUrl = config.botLogoUrl || (config.appUrl ? `${config.appUrl}/ak-develop-logo.png` : "");
+  const menu = homeKeyboard(language) as any;
   if (logoUrl) {
-    try { await ctx.replyWithPhoto(logoUrl, { caption: t(language, "welcome"), parse_mode: "Markdown" }); }
-    catch (error) { console.error("Bot logo delivery failed:", error); await ctx.reply(t(language, "welcome"), { parse_mode: "Markdown" }); }
-  } else await ctx.reply(t(language, "welcome"), { parse_mode: "Markdown" });
-  await replyHome(ctx, language);
+    try {
+      await ctx.replyWithPhoto(logoUrl, {
+        caption: t(language, "welcome"),
+        parse_mode: "Markdown",
+        reply_markup: menu,
+      });
+      return;
+    } catch (error) {
+      console.error("Bot logo delivery failed:", error);
+    }
+  }
+  await ctx.reply(t(language, "welcome"), { parse_mode: "Markdown", reply_markup: menu });
 });
 
 async function sendWebsitePricing(ctx: any, language: Language): Promise<void> {
@@ -519,6 +625,97 @@ bot.callbackQuery("admin:project_add", async (ctx) => {
   await ctx.reply("Send one line in this exact format:\nTitle | Description | Category | Cover image URL or - | Demo URL or - | Video URL or -");
 });
 
+bot.callbackQuery("admin:channels", async (ctx) => {
+  await ctx.answerCallbackQuery();
+  const language = await languageFor(ctx.from!.id);
+  if (!isAdmin(ctx.from!.id)) return ctx.reply(t(language, "adminOnly"));
+  if (!databaseReady()) return ctx.reply(t(language, "noDatabase"));
+  try {
+    const channels = await listBotChannels();
+    const rows: Array<Array<{ text: string; callback_data: string; style?: "primary" | "success" | "danger" }>> = [
+      [{ text: "➕ Add an authorized channel", callback_data: "admin:channel_add" }],
+    ];
+    for (const channel of channels) {
+      const id = String(channel.chat_id);
+      rows.push([{ text: `${channel.enabled ? "🟢 ACTIVE" : "⏸ PAUSED"} • ${String(channel.chat_title).slice(0, 38)}`, callback_data: `admin:channel_toggle:${id}` }]);
+      rows.push([
+        { text: "🚀 Publish now", callback_data: `admin:channel_post_now:${id}` },
+        { text: "🗑 Remove", callback_data: `admin:channel_remove:${id}` },
+      ]);
+    }
+    rows.push([{ text: "⬅ Admin panel", callback_data: "admin:panel" }]);
+    const note = channels.length
+      ? "The bot publishes one AI-written post per day to active channels only."
+      : "No channels are registered. Add your channel after giving the bot administrator permission to Post Messages.";
+    await ctx.reply(`📣 CHANNEL PUBLISHING\n\n${note}`, { reply_markup: { inline_keyboard: rows } as any });
+  } catch (error) {
+    console.error("Channel manager read failed:", error);
+    await ctx.reply(t(language, "orderFailed"));
+  }
+});
+
+bot.callbackQuery("admin:channel_add", async (ctx) => {
+  await ctx.answerCallbackQuery();
+  const language = await languageFor(ctx.from!.id);
+  if (!isAdmin(ctx.from!.id)) return ctx.reply(t(language, "adminOnly"));
+  if (!databaseReady()) return ctx.reply(t(language, "noDatabase"));
+  await setSession(ctx.from!.id, "admin_channel_add", {});
+  await ctx.reply("📣 Send your channel username (for example @akdevelop) or its numeric channel ID. The bot first checks that it is an administrator with Post Messages permission.");
+});
+
+bot.callbackQuery(/^admin:channel_toggle:(-100\\d+)$/, async (ctx) => {
+  await ctx.answerCallbackQuery();
+  const language = await languageFor(ctx.from!.id);
+  if (!isAdmin(ctx.from!.id)) return ctx.reply(t(language, "adminOnly"));
+  try {
+    const channels = await listBotChannels();
+    const channel = channels.find((item) => String(item.chat_id) === ctx.match[1]);
+    if (!channel) return ctx.reply(t(language, "notFound"));
+    await setBotChannelEnabled(channel.chat_id, !channel.enabled);
+    await ctx.reply(`${channel.chat_title}: ${!channel.enabled ? "automatic posts enabled" : "automatic posts paused"}.`);
+  } catch (error) {
+    console.error("Channel toggle failed:", error);
+    await ctx.reply(t(language, "orderFailed"));
+  }
+});
+
+bot.callbackQuery(/^admin:channel_remove:(-100\\d+)$/, async (ctx) => {
+  await ctx.answerCallbackQuery();
+  const language = await languageFor(ctx.from!.id);
+  if (!isAdmin(ctx.from!.id)) return ctx.reply(t(language, "adminOnly"));
+  try {
+    await removeBotChannel(Number(ctx.match[1]));
+    await ctx.reply("✅ Channel removed. The bot will no longer publish there.");
+  } catch (error) {
+    console.error("Channel removal failed:", error);
+    await ctx.reply(t(language, "orderFailed"));
+  }
+});
+
+bot.callbackQuery(/^admin:channel_post_now:(-100\\d+)$/, async (ctx) => {
+  await ctx.answerCallbackQuery();
+  const language = await languageFor(ctx.from!.id);
+  if (!isAdmin(ctx.from!.id)) return ctx.reply(t(language, "adminOnly"));
+  try {
+    const channelId = Number(ctx.match[1]);
+    const channel = (await listBotChannels()).find((item) => item.chat_id === channelId);
+    if (!channel) return ctx.reply(t(language, "notFound"));
+    const me = await bot.api.getMe();
+    const membership = await bot.api.getChatMember(channelId, me.id);
+    if (membership.status !== "administrator" || !("can_post_messages" in membership) || !membership.can_post_messages) {
+      await setBotChannelEnabled(channelId, false);
+      return ctx.reply("⚠️ Posting permission is missing. The channel was paused. Restore the bot's Post Messages permission, then enable it again.");
+    }
+    const post = await generateChannelPost(channel.posts_count, channel.last_topic);
+    await bot.api.sendMessage(channelId, post.text.slice(0, 3900), { disable_web_page_preview: false });
+    await markBotChannelPublished(channelId, post.topic);
+    await ctx.reply(`✅ A new post was published to ${safeText(channel.chat_title)}.`);
+  } catch (error) {
+    console.error("Manual channel publishing failed:", error);
+    await ctx.reply("⚠️ Could not create or publish the post. Check the Gemini API configuration and the channel's Post Messages permission.");
+  }
+});
+
 bot.callbackQuery("admin:stats", async (ctx) => {
   await ctx.answerCallbackQuery();
   if (!isAdmin(ctx.from!.id)) return ctx.reply(t(await languageFor(ctx.from!.id), "adminOnly"));
@@ -613,49 +810,6 @@ bot.callbackQuery(/^admin:quote:([0-9a-f-]{36})$/i, async (ctx) => {
   await ctx.reply(t(language, "quotePrompt"), { reply_markup: cancelKeyboard(language) as any });
 });
 
-bot.command("channel_content", async (ctx) => {
-  if (!ctx.from) return;
-  const language = await languageFor(ctx.from.id);
-  if (!isAdmin(ctx.from.id)) return ctx.reply(t(language, "adminOnly"));
-  if (ctx.chat.type !== "private") return ctx.reply("🔐 Send /channel_content to the bot in a private chat.");
-  await touchCustomer(ctx.from);
-  await setSession(ctx.from.id, "admin_channel_content", {});
-  return ctx.reply("📣 Send the channel post as plain text, or send one photo with a caption. Then publish it with /channel_post @YourChannel.");
-});
-
-bot.command("channel_post", async (ctx) => {
-  if (!ctx.from) return;
-  const language = await languageFor(ctx.from.id);
-  if (!isAdmin(ctx.from.id)) return ctx.reply(t(language, "adminOnly"));
-  if (ctx.chat.type !== "private") return ctx.reply("🔐 Send /channel_post to the bot in a private chat.");
-  const target = String(ctx.match ?? "").trim().split(/\\s+/)[0];
-  if (!target || (!/^@[A-Za-z0-9_]{5,}$/.test(target) && !/^-100\\d+$/.test(target))) {
-    return ctx.reply("Use: /channel_post @YourChannel\\nExample: /channel_post @akdevelopchannel");
-  }
-  try {
-    const content = await getPromotionContent();
-    if (!content || (!content.caption && !content.photo_file_id)) {
-      return ctx.reply("No channel post is saved. First send /channel_content and provide the text or photo.");
-    }
-    const channel = await bot.api.getChat(target);
-    if (channel.type !== "channel") return ctx.reply("That destination is not a Telegram channel.");
-    const me = await bot.api.getMe();
-    const membership = await bot.api.getChatMember(channel.id, me.id);
-    if (membership.status !== "administrator" || !("can_post_messages" in membership) || !membership.can_post_messages) {
-      return ctx.reply("⚠️ Add this bot as a channel administrator and enable the permission to Post Messages, then try again.");
-    }
-    if (content.photo_file_id) {
-      await bot.api.sendPhoto(channel.id, content.photo_file_id, { caption: content.caption.slice(0, 1000) || undefined });
-    } else {
-      await bot.api.sendMessage(channel.id, content.caption.slice(0, 4000));
-    }
-    return ctx.reply(`✅ Published successfully to ${safeText(channel.title)}.`);
-  } catch (error) {
-    console.error("Channel post failed:", error);
-    return ctx.reply("⚠️ Could not publish. Check that the bot is an admin in the channel and has Post Messages permission.");
-  }
-});
-
 bot.on("message:text", async (ctx) => {
   if (!ctx.from) return;
   const text = ctx.message.text.trim();
@@ -669,15 +823,27 @@ bot.on("message:text", async (ctx) => {
   }
   if (!session || session.state === "idle") return ctx.reply(t(language, "unknown"));
 
-  if (session.state === "admin_channel_content") {
+  if (session.state === "admin_channel_add") {
     if (!isAdmin(ctx.from!.id)) return ctx.reply(t(language, "adminOnly"));
+    const target = text.trim().split(/\\s+/)[0];
+    if (!target || (!/^@[A-Za-z0-9_]{5,}$/.test(target) && !/^-100\\d+$/.test(target))) {
+      return ctx.reply("Please send a public channel username such as @akdevelop, or a numeric -100... channel ID.");
+    }
     try {
-      await savePromotionContent(null, text.slice(0, 4000));
+      const chatRef: string | number = target.startsWith("@") ? target : Number(target);
+      const channel = await bot.api.getChat(chatRef);
+      if (channel.type !== "channel") return ctx.reply("That destination is not a Telegram channel. Send a channel username or channel ID.");
+      const me = await bot.api.getMe();
+      const membership = await bot.api.getChatMember(channel.id, me.id);
+      if (membership.status !== "administrator" || !("can_post_messages" in membership) || !membership.can_post_messages) {
+        return ctx.reply("⚠️ The bot is not an administrator with Post Messages permission in that channel. Give it that permission, then send the channel again.");
+      }
+      await addBotChannel(channel.id, channel.title, "username" in channel ? channel.username ?? null : null);
       await clearSession(ctx.from!.id);
-      return ctx.reply("✅ Channel text saved. Publish it with /channel_post @YourChannel.");
+      return ctx.reply(`✅ ${safeText(channel.title)} is authorized. The bot can now publish one AI-created post per day. Use the Channel publishing panel to pause, remove or publish now.`);
     } catch (error) {
-      console.error("Channel text save failed:", error);
-      return ctx.reply(t(language, "orderFailed"));
+      console.error("Channel registration failed:", error);
+      return ctx.reply("⚠️ Could not register that channel. Check its username and make sure the bot has Post Messages permission.");
     }
   }
 
@@ -758,17 +924,6 @@ bot.on(["message:photo", "message:video", "message:document"], async (ctx) => {
   if (!ctx.from || ctx.chat.type !== "private" || !databaseReady()) return;
   try {
     const session = await getSession(ctx.from!.id);
-    if (session?.state === "admin_channel_content") {
-      if (!isAdmin(ctx.from!.id)) return ctx.reply(t(await languageFor(ctx.from!.id), "adminOnly"));
-      const message = ctx.message;
-      if (!("photo" in message) || !message.photo?.length) {
-        return ctx.reply("Please send a photo with a caption, or send plain text instead.");
-      }
-      const photo = message.photo[message.photo.length - 1];
-      await savePromotionContent(photo.file_id, "caption" in message ? (message.caption ?? "") : "");
-      await clearSession(ctx.from!.id);
-      return ctx.reply("✅ Channel photo and caption saved. Publish it with /channel_post @YourChannel.");
-    }
     if (!session || session.state !== "order_attachments") return;
     const message = ctx.message;
     let attachment: Record<string, unknown> | null = null;
