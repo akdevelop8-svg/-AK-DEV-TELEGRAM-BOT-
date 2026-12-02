@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { bot, generateChannelPost } from "../src/bot.js";
+import { bot, generateChannelPost, sendGeneratedChannelPost } from "../src/bot.js";
 import { config } from "../src/config.js";
 import { listDueBotChannels, markBotChannelPublished, setBotChannelEnabled } from "../src/db.js";
 
@@ -54,7 +54,7 @@ export default async function handler(req: RequestWithHeaders, res: ServerRespon
           continue;
         }
 
-        await bot.api.sendMessage(channel.chat_id, post.text.slice(0, 3900));
+        await sendGeneratedChannelPost(channel.chat_id, post);
         await markBotChannelPublished(channel.chat_id, post.topic);
         posted += 1;
         results.push({ channel: channel.chat_title, status: "posted" });
