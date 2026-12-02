@@ -31,7 +31,7 @@ const messages = {
     quoteSaved: "Quote saved and sent to the customer.",
     statusUpdated: "Order status updated.",
     notFound: "That order could not be found.",
-    help: "Commands: /start — main menu, /pricing — prices, /language — change language, /myid — Telegram ID.",
+    help: "Use the menu buttons to browse our work, prices and contact details, or place an order. Type /start to reopen the menu.",
   },
   am: {
     welcome: "✨ ወደ *AK DEVELOP™* እንኳን በደህና መጡ 👋\n\n*We build. We improve. We grow.*\n\n🌐 Website Development\n🤖 Telegram Bot Development\n\nሥራዎቻችንን ይመልከቱ ወይም ፕሮጀክትዎን ይጀምሩ።",
@@ -63,7 +63,7 @@ const messages = {
     quoteSaved: "የዋጋ ጥቅሱ ተቀምጦ ለደንበኛው ተልኳል።",
     statusUpdated: "የትዕዛዙ ሁኔታ ተቀይሯል።",
     notFound: "ይህ ትዕዛዝ አልተገኘም።",
-    help: "ትእዛዞች፦ /start — ዋና ምናሌ፣ /pricing — ዋጋዎች፣ /language — ቋንቋ፣ /myid — Telegram ID።",
+    help: "የስራዎቻችንን፣ ዋጋዎቻችንን እና አድራሻችንን በምናሌው ቁልፎች ይመልከቱ፤ ወይም ትዕዛዝ ይስጡ። ምናሌውን ለመክፈት /start ይጻፉ።",
   },
 } as const;
 
