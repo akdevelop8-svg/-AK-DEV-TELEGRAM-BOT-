@@ -305,82 +305,12 @@ export async function getPromotionContent(): Promise<{ photo_file_id: string | n
   return data ?? null;
 }
 
-export async function savePromotionContent(photoFileId: string, caption: string): Promise<void> {
+export async function savePromotionContent(photoFileId: string | null, caption: string): Promise<void> {
   const { error } = await db().from("bot_promo_content").upsert({
     id: "default",
     photo_file_id: photoFileId,
     caption: caption.slice(0, 1000),
     updated_at: new Date().toISOString(),
   });
-  if (error) throw error;
-}
-
-export async function getGroupPromotion(chatId: number): Promise<any | null> {
-  const { data, error } = await db().from("bot_group_promotions")
-    .select("*").eq("chat_id", chatId).maybeSingle();
-  if (error) throw error;
-  return data ?? null;
-}
-
-export async function setGroupPromotion(chatId: number, title: string, enabled: boolean): Promise<void> {
-  const nextPostAt = enabled ? new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString() : null;
-  const { error } = await db().from("bot_group_promotions").upsert({
-    chat_id: chatId,
-    chat_title: title.slice(0, 250),
-    enabled,
-    next_post_at: nextPostAt,
-    updated_at: new Date().toISOString(),
-  });
-  if (error) throw error;
-}
-
-export async function setGroupLeadDetection(chatId: number, title: string, enabled: boolean): Promise<void> {
-  const { error } = await db().from("bot_group_promotions").upsert({
-    chat_id: chatId,
-    chat_title: title.slice(0, 250),
-    lead_detection_enabled: enabled,
-    updated_at: new Date().toISOString(),
-  });
-  if (error) throw error;
-}
-
-export async function isGroupLeadDetectionEnabled(chatId: number): Promise<boolean> {
-  const { data, error } = await db().from("bot_group_promotions")
-    .select("lead_detection_enabled").eq("chat_id", chatId).maybeSingle();
-  if (error) throw error;
-  return data?.lead_detection_enabled === true;
-}
-
-export async function canReplyToGroupLead(chatId: number): Promise<boolean> {
-  const { data, error } = await db().from("bot_group_promotions")
-    .select("last_lead_reply_at,lead_detection_enabled").eq("chat_id", chatId).maybeSingle();
-  if (error) throw error;
-  if (!data?.lead_detection_enabled) return false;
-  const last = data.last_lead_reply_at ? new Date(data.last_lead_reply_at).getTime() : 0;
-  if (Date.now() - last < 6 * 60 * 60 * 1000) return false;
-  const update = await db().from("bot_group_promotions").update({
-    last_lead_reply_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  }).eq("chat_id", chatId);
-  if (update.error) throw update.error;
-  return true;
-}
-
-export async function listDueGroupPromotions(): Promise<Array<{ chat_id: number; chat_title: string | null }>> {
-  const { data, error } = await db().from("bot_group_promotions")
-    .select("chat_id,chat_title").eq("enabled", true)
-    .lte("next_post_at", new Date().toISOString())
-    .order("next_post_at", { ascending: true }).limit(50);
-  if (error) throw error;
-  return data ?? [];
-}
-
-export async function markGroupPromotionPosted(chatId: number): Promise<void> {
-  const now = Date.now();
-  const { error } = await db().from("bot_group_promotions").update({
-    last_posted_at: new Date(now).toISOString(),
-    next_post_at: new Date(now + 3 * 60 * 60 * 1000).toISOString(),
-    updated_at: new Date(now).toISOString(),
-  }).eq("chat_id", chatId);
   if (error) throw error;
 }
