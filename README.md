@@ -4,7 +4,7 @@ A polished Amharic/English Telegram bot for AK DEVELOP. It runs as a Telegram we
 
 ## Customer menu
 
-- `/start` sends the AK DEVELOP logo, welcome message and four red buttons: **ORDER**, **OUR JOB**, **PRICE**, **CONTACT**.
+- `/start` sends the AK DEVELOP logo, welcome message and a prominent **ORDER** button, followed by **OUR JOB**, **PRICE** and **CONTACT**. Buttons use green, blue and red styles.
 - **ORDER** lets a customer choose Website Development or Telegram Bot Development, then collects the project name, requirements, budget (for custom work), delivery timeframe and optional reference files. The request is saved in Supabase and sent to the configured admin.
 - **OUR JOB** shows visible portfolio projects together in one message. The primary AK DEVELOP website appears first; more work can be added any time from the private admin portfolio manager.
 - **PRICE** displays the five website packages: BASIC 5,500 ETB; GROWTH 8,500 ETB; PRO 11,500 ETB; PREMIUM 15,000 ETB; ELITE 20,000 ETB. Telegram bot development is quoted from the requested scope.
@@ -44,7 +44,7 @@ Run the SQL migrations in `supabase/migrations/` in filename order. The bot uses
 - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` — bot Supabase project values.
 - `GEMINI_API_KEY` — Google AI Studio key used for AI channel posts.
 - `CRON_SECRET` — shared bearer secret for the protected Vercel daily channel-post endpoint.
-- Optional: `BOT_LOGO_URL`, `SUPPORT_USERNAME`, `WEBSITE_URL`, `GEMINI_MODEL`.
+- Optional: `BOT_LOGO_URL`, `SUPPORT_USERNAME`, `WEBSITE_URL`, `GEMINI_MODEL`, `GEMINI_IMAGE_MODEL`.
 
 Keep credentials in environment variables and GitHub repository secrets. Never commit them or paste them into chat.
 
