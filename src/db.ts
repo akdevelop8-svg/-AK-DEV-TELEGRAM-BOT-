@@ -11,7 +11,7 @@ export type SessionState =
   | "admin_quote"
   | "admin_service_price"
   | "admin_project_create"
-  | "admin_channel_content";
+  | "admin_channel_add";
 
 export interface BotSession {
   telegram_id: number;
@@ -297,19 +297,107 @@ export async function saveOrderQuote(id: string, quoteText: string, actorId: num
 }
 
 
-export async function getPromotionContent(): Promise<{ photo_file_id: string | null; caption: string } | null> {
-  const { data, error } = await db().from("bot_promo_content")
-    .select("photo_file_id,caption").eq("id", "default").maybeSingle();
+export async function getLastBotMessageId(telegramId: number): Promise<number | null> {
+  const { data, error } = await db().from("bot_customers")
+    .select("last_bot_message_id").eq("telegram_id", telegramId).maybeSingle();
   if (error) throw error;
-  return data ?? null;
+  return data?.last_bot_message_id == null ? null : Number(data.last_bot_message_id);
 }
 
-export async function savePromotionContent(photoFileId: string | null, caption: string): Promise<void> {
-  const { error } = await db().from("bot_promo_content").upsert({
-    id: "default",
-    photo_file_id: photoFileId,
-    caption: caption.slice(0, 1000),
-    updated_at: new Date().toISOString(),
+export async function setLastBotMessageId(telegramId: number, messageId: number | null): Promise<void> {
+  const { error } = await db().from("bot_customers")
+    .update({ last_bot_message_id: messageId, updated_at: new Date().toISOString() })
+    .eq("telegram_id", telegramId);
+  if (error) throw error;
+}
+
+export interface BotChannel {
+  chat_id: number;
+  chat_title: string;
+  username: string | null;
+  enabled: boolean;
+  next_post_at: string | null;
+  last_published_at: string | null;
+  posts_count: number;
+  last_topic: string | null;
+}
+
+export async function listBotChannels(): Promise<BotChannel[]> {
+  const { data, error } = await db().from("bot_channels")
+    .select("chat_id,chat_title,username,enabled,next_post_at,last_published_at,posts_count,last_topic")
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as BotChannel[];
+}
+
+export async function getBotChannel(chatId: number): Promise<BotChannel | null> {
+  const { data, error } = await db().from("bot_channels")
+    .select("chat_id,chat_title,username,enabled,next_post_at,last_published_at,posts_count,last_topic")
+    .eq("chat_id", chatId).maybeSingle();
+  if (error) throw error;
+  return (data as BotChannel | null) ?? null;
+}
+
+export async function listDueBotChannels(): Promise<BotChannel[]> {
+  const { data, error } = await db().from("bot_channels")
+    .select("chat_id,chat_title,username,enabled,next_post_at,last_published_at,posts_count,last_topic")
+    .eq("enabled", true).lte("next_post_at", new Date().toISOString())
+    .order("next_post_at", { ascending: true }).limit(20);
+  if (error) throw error;
+  return (data ?? []) as BotChannel[];
+}
+
+export async function addBotChannel(chatId: number, title: string, username: string | null): Promise<void> {
+  const current = await getBotChannel(chatId);
+  const now = new Date().toISOString();
+  if (current) {
+    const { error } = await db().from("bot_channels").update({
+      chat_title: title.slice(0, 250),
+      username,
+      enabled: true,
+      next_post_at: current.next_post_at ?? now,
+      updated_at: now,
+    }).eq("chat_id", chatId);
+    if (error) throw error;
+    return;
+  }
+  const { error } = await db().from("bot_channels").insert({
+    chat_id: chatId,
+    chat_title: title.slice(0, 250),
+    username,
+    enabled: true,
+    next_post_at: now,
+    posts_count: 0,
+    updated_at: now,
   });
+  if (error) throw error;
+}
+
+export async function setBotChannelEnabled(chatId: number, enabled: boolean): Promise<void> {
+  const now = new Date().toISOString();
+  const { error } = await db().from("bot_channels").update({
+    enabled,
+    next_post_at: enabled ? now : null,
+    updated_at: now,
+  }).eq("chat_id", chatId);
+  if (error) throw error;
+}
+
+export async function removeBotChannel(chatId: number): Promise<void> {
+  const { error } = await db().from("bot_channels").delete().eq("chat_id", chatId);
+  if (error) throw error;
+}
+
+export async function markBotChannelPublished(chatId: number, topic: string): Promise<void> {
+  const current = await getBotChannel(chatId);
+  if (!current) throw new Error("Channel is no longer registered.");
+  const now = new Date();
+  const { error } = await db().from("bot_channels").update({
+    posts_count: (current.posts_count ?? 0) + 1,
+    last_topic: topic.slice(0, 180),
+    last_published_at: now.toISOString(),
+    next_post_at: new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString(),
+    updated_at: now.toISOString(),
+  }).eq("chat_id", chatId);
   if (error) throw error;
 }
