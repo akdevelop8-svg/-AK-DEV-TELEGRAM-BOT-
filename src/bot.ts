@@ -149,7 +149,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     promotional ? "Create today's AK DEVELOP promotional channel post." : "Create today's AK DEVELOP technology/coding knowledge post.",
     lastTopic ? `Avoid repeating this recent topic: ${lastTopic}.` : "Choose a clear, useful topic.",
     "Return only the final post. Do not add writing notes or explain your process.",
-  ].join("\\n");
+  ].join("\n");
   const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": config.geminiApiKey },
@@ -164,7 +164,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
   if (!response.ok) throw new Error(data.error?.message || `Gemini returned HTTP ${response.status}`);
   const text = data.output_text?.trim();
   if (!text) throw new Error("Gemini returned an empty channel post.");
-  const topic = text.split(/\\r?\\n/).map((line) => line.trim()).find(Boolean)?.replace(/^[:#*🎯📌✨🚀💡🧠🛠️📣\s]+/, "").slice(0, 180) || "AK DEVELOP technology post";
+  const topic = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.replace(/^[:#*🎯📌✨🚀💡🧠🛠️📣\s]+/, "").slice(0, 180) || "AK DEVELOP technology post";
   return { text: text.slice(0, 3900), topic };
 }
 
@@ -663,7 +663,7 @@ bot.callbackQuery("admin:channel_add", async (ctx) => {
   await ctx.reply("📣 Send your channel username (for example @akdevelop) or its numeric channel ID. The bot first checks that it is an administrator with Post Messages permission.");
 });
 
-bot.callbackQuery(/^admin:channel_toggle:(-100\\d+)$/, async (ctx) => {
+bot.callbackQuery(/^admin:channel_toggle:(-100\d+)$/, async (ctx) => {
   await ctx.answerCallbackQuery();
   const language = await languageFor(ctx.from!.id);
   if (!isAdmin(ctx.from!.id)) return ctx.reply(t(language, "adminOnly"));
@@ -679,7 +679,7 @@ bot.callbackQuery(/^admin:channel_toggle:(-100\\d+)$/, async (ctx) => {
   }
 });
 
-bot.callbackQuery(/^admin:channel_remove:(-100\\d+)$/, async (ctx) => {
+bot.callbackQuery(/^admin:channel_remove:(-100\d+)$/, async (ctx) => {
   await ctx.answerCallbackQuery();
   const language = await languageFor(ctx.from!.id);
   if (!isAdmin(ctx.from!.id)) return ctx.reply(t(language, "adminOnly"));
@@ -692,7 +692,7 @@ bot.callbackQuery(/^admin:channel_remove:(-100\\d+)$/, async (ctx) => {
   }
 });
 
-bot.callbackQuery(/^admin:channel_post_now:(-100\\d+)$/, async (ctx) => {
+bot.callbackQuery(/^admin:channel_post_now:(-100\d+)$/, async (ctx) => {
   await ctx.answerCallbackQuery();
   const language = await languageFor(ctx.from!.id);
   if (!isAdmin(ctx.from!.id)) return ctx.reply(t(language, "adminOnly"));
@@ -825,8 +825,8 @@ bot.on("message:text", async (ctx) => {
 
   if (session.state === "admin_channel_add") {
     if (!isAdmin(ctx.from!.id)) return ctx.reply(t(language, "adminOnly"));
-    const target = text.trim().split(/\\s+/)[0];
-    if (!target || (!/^@[A-Za-z0-9_]{5,}$/.test(target) && !/^-100\\d+$/.test(target))) {
+    const target = text.trim().split(/\s+/)[0];
+    if (!target || (!/^@[A-Za-z0-9_]{5,}$/.test(target) && !/^-100\d+$/.test(target))) {
       return ctx.reply("Please send a public channel username such as @akdevelop, or a numeric -100... channel ID.");
     }
     try {
