@@ -6,13 +6,13 @@ A bilingual (Amharic/English) Telegram bot for the AK Develop portfolio and serv
 
 - `/start`, `/help`, `/language`, `/myid` and admin-only `/admin` commands.
 - Amharic and English customer experience.
-- Website development (priority), Telegram bot development and mobile app development catalogue.
+- Website Development and Telegram Bot Development catalogue only (mobile app development is excluded).
 - Portfolio cards sourced from Supabase, with cover images, demo links and video links.
 - Structured project intake: description, budget, deadline and up to 10 reference files.
 - Persistent customer order tracking.
 - Admin order inbox with accept, reject, in-progress, complete and quote actions.
 - In-bot service visibility and starting-price management, portfolio publishing/hiding and project creation, plus overview reports.
-- Optional AI assistant grounded in the active service catalogue (requires `OPENAI_API_KEY`).
+- Gemini-powered AI assistant for general questions, project guidance and image generation (requires `GEMINI_API_KEY`).
 - Telegram webhook secret validation and a health endpoint.
 - Telegram Bot API button styles: blue (`primary`), green (`success`) and red (`danger`) where the user's Telegram client supports them.
 
@@ -31,7 +31,7 @@ Copy `.env.example` to `.env.local` for local development or add these values in
 - `ADMIN_TELEGRAM_IDS` — comma-separated Telegram numeric IDs. Start the bot and send `/myid` to obtain an ID.
 - `APP_URL` — deployed HTTPS origin, e.g. `https://your-project.vercel.app`.
 - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` — Supabase project values.
-- Optional `OPENAI_API_KEY`, `OPENAI_MODEL`, `SUPPORT_USERNAME`, `WEBSITE_URL`.
+- Optional `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_IMAGE_MODEL`, `BOT_LOGO_URL`, `SUPPORT_USERNAME`, `WEBSITE_URL`, `CRON_SECRET`.
 
 Keep all keys in environment variables. Do not paste them into source files, GitHub issues, or chat messages.
 
