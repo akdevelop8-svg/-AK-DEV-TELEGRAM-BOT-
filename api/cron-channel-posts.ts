@@ -6,9 +6,9 @@ import { listDueBotChannels, markBotChannelPublished, setBotChannelEnabled } fro
 type RequestWithHeaders = IncomingMessage & { headers: IncomingMessage["headers"] };
 
 export default async function handler(req: RequestWithHeaders, res: ServerResponse): Promise<void> {
-  if (req.method !== "POST") {
+  if (req.method !== "GET" && req.method !== "POST") {
     res.statusCode = 405;
-    res.setHeader("Allow", "POST");
+    res.setHeader("Allow", "GET, POST");
     res.end(JSON.stringify({ ok: false, error: "Method not allowed" }));
     return;
   }
