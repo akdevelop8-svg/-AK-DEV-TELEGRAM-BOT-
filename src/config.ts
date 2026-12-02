@@ -20,7 +20,7 @@ export const config = {
   supabaseUrl: process.env.SUPABASE_URL?.trim() ?? "",
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "",
   geminiApiKey: process.env.GEMINI_API_KEY?.trim() ?? "",
-  geminiModel: process.env.GEMINI_MODEL?.trim() || "gemini-3.1-flash-lite",
+  geminiModel: process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite",
   // Image generation is disabled by default because the current image model requires paid-tier access.
   // Set GEMINI_IMAGE_MODEL explicitly only after enabling billing for the Google AI Studio project.
   geminiImageModel: process.env.GEMINI_IMAGE_MODEL?.trim() ?? "",
