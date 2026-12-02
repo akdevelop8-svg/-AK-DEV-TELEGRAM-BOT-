@@ -66,9 +66,14 @@ export function formatWebsitePricing(language: "am" | "en"): string {
   const blocks = websitePackages.map((item) => {
     const audience = amharic ? item.audienceAm : item.audienceEn;
     const features = amharic ? item.featuresAm : item.featuresEn;
-    const revision = amharic ? item.revisions + " ዙር ማሻሻያ ተካትቷል" : item.revisions + " revision round(s) included";
+    const revision = amharic
+      ? item.revisions + " ዙር ማሻሻያ ተካትቷል"
+      : item.revisions + " revision " + (item.revisions === 1 ? "round" : "rounds") + " included";
+    const displayName = item.id === "pro"
+      ? (amharic ? "⭐ PRO — በብዙ የተመረጠ" : "⭐ PRO — POPULAR")
+      : item.name;
     return [
-      (item.id === "pro" ? "⭐ " : "") + item.name + " — " + item.price.toLocaleString("en-US") + " ETB",
+      displayName + " — " + item.price.toLocaleString("en-US") + " ETB",
       audience,
       amharic ? "የሚካተቱት፦" : "Includes:",
       ...features.map((feature) => "• " + feature),
