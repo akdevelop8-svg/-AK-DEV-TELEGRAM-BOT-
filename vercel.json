@@ -1,5 +1,8 @@
 {
   "version": 2,
+  "crons": [
+    { "path": "/api/cron-channel-posts", "schedule": "0 9 * * *" }
+  ],
   "functions": {
     "api/telegram.ts": {
       "maxDuration": 30
