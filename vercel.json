@@ -1,7 +1,28 @@
 {
   "version": 2,
-  "functions": { "api/telegram.ts": { "maxDuration": 30 }, "api/cron-promotions.ts": { "maxDuration": 30 } },
+  "functions": {
+    "api/telegram.ts": {
+      "maxDuration": 30
+    },
+    "api/cron-promotions.ts": {
+      "maxDuration": 30
+    }
+  },
   "headers": [
-    { "source": "/api/(.*)", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron-promotions",
+      "schedule": "0 */3 * * *"
+    }
   ]
 }
