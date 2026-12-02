@@ -54,7 +54,8 @@ void Promise.all([
 bot.use(async (ctx: any, next: () => Promise<void>) => {
   const userId = ctx.from?.id;
   const chatId = ctx.chat?.id;
-  if (!userId || !chatId || ctx.chat?.type !== "private" || !databaseReady()) return next();
+  if (ctx.chat && ctx.chat.type !== "private") return;
+  if (!userId || !chatId || !databaseReady()) return next();
 
   let previousMessageId: number | null = null;
   try { previousMessageId = await getLastBotMessageId(userId); }
