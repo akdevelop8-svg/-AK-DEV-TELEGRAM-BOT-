@@ -5,12 +5,7 @@
       "maxDuration": 30
     },
     "api/cron-promotions.ts": {
-      "maxDuration": 30,
-      "experimentalTriggers": [
-        {
-          "type": "schedule/v1beta"
-        }
-      ]
+      "maxDuration": 30
     }
   },
   "headers": [
@@ -23,12 +18,5 @@
         }
       ]
     }
-  ],
-  "schedules": {
-    "group-promotions": {
-      "schedule": "0 */3 * * *",
-      "function": "api/cron-promotions.ts",
-      "timezone": "Africa/Addis_Ababa"
-    }
-  }
+  ]
 }
