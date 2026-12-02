@@ -1,4 +1,4 @@
-import { Bot, webhookCallback } from "grammy";
+import { Bot, InputFile, webhookCallback } from "grammy";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
 import {
@@ -70,14 +70,14 @@ bot.use(async (ctx: any, next: () => Promise<void>) => {
     previousMessageId = null;
   }
 
-  const makeButtonsRed = (options: any): any => {
+  const normalizeButtonStyles = (options: any): any => {
     if (!options?.reply_markup?.inline_keyboard) return options;
     return {
       ...options,
       reply_markup: {
         ...options.reply_markup,
         inline_keyboard: options.reply_markup.inline_keyboard.map((row: any[]) =>
-          row.map((button: any) => ({ ...button, style: "danger" })),
+          row.map((button: any) => ({ ...button, style: button.style ?? "primary" })),
         ),
       },
     };
@@ -97,13 +97,13 @@ bot.use(async (ctx: any, next: () => Promise<void>) => {
 
   const originalReply = ctx.reply.bind(ctx);
   ctx.reply = async (...args: any[]) => {
-    if (args.length > 1) args[1] = makeButtonsRed(args[1]);
+    if (args.length > 1) args[1] = normalizeButtonStyles(args[1]);
     return remember(await originalReply(...args));
   };
   if (typeof ctx.replyWithPhoto === "function") {
     const originalReplyWithPhoto = ctx.replyWithPhoto.bind(ctx);
     ctx.replyWithPhoto = async (...args: any[]) => {
-      if (args.length > 1) args[1] = makeButtonsRed(args[1]);
+      if (args.length > 1) args[1] = normalizeButtonStyles(args[1]);
       return remember(await originalReplyWithPhoto(...args));
     };
   }
@@ -150,24 +150,31 @@ async function touchCustomer(user: { id: number; first_name?: string; last_name?
 }
 
 
-export async function generateChannelPost(postsCount: number, lastTopic: string | null): Promise<{ text: string; topic: string }> {
+export interface GeneratedChannelPost {
+  text: string;
+  topic: string;
+  image?: Buffer;
+  imageMimeType?: string;
+}
+
+export async function generateChannelPost(postsCount: number, lastTopic: string | null): Promise<GeneratedChannelPost> {
   if (!config.geminiApiKey) throw new Error("GEMINI_API_KEY is not configured.");
   const promotional = postsCount % 4 === 3;
   const systemInstruction = [
     "You are the editorial writer for AK DEVELOP's official Telegram channel.",
-    "Write a ready-to-publish Telegram post, not a conversation or a reply.",
-    "Write naturally in Amharic first, followed by a concise English version.",
-    "Use tasteful emojis, short paragraphs, and readable headings. Keep the whole post under 1,300 characters.",
-    "Never invent client names, testimonials, results, prices, statistics, dates, breaking news, or unsupported facts.",
-    "For coding posts, provide only short, syntactically correct code snippets and explain what they do.",
-    "Do not include fake citations or claim that you tested code unless you actually did.",
+    "Write a ready-to-publish Telegram channel post in English only. Never use Amharic or any other language.",
+    "Use a confident, helpful technology brand voice with tasteful emojis, short paragraphs and clear headings.",
+    "Keep the post under 900 characters so it fits a Telegram photo caption.",
+    "Never invent client names, testimonials, results, prices, statistics, dates, breaking news or unsupported facts.",
+    "For coding posts, include only short, syntactically correct snippets and explain what the code does.",
+    "Do not add fake citations or claim that code was tested unless it actually was.",
     promotional
-      ? "This is a promotional post: naturally promote AK DEVELOP's Website Development and Telegram Bot Development services. Invite readers to contact @ak_develop2 for a project quote. Do not invent prices or guarantees."
-      : "This is an educational post: teach one useful evergreen topic about technology, coding, software engineering, web development, Telegram bots, or practical AI use. Give one actionable tip.",
+      ? "This is a promotional post. Naturally showcase AK DEVELOP's website development and Telegram bot development services. Invite readers to contact @ak_develop2 for a project quote. Do not invent prices or guarantees."
+      : "This is an educational post. Teach one useful evergreen topic about technology, coding, software engineering, web development, Telegram bots or practical AI. Include one actionable tip.",
   ].join(" ");
   const prompt = [
-    promotional ? "Create today's AK DEVELOP promotional channel post." : "Create today's AK DEVELOP technology/coding knowledge post.",
-    lastTopic ? `Avoid repeating this recent topic: ${lastTopic}.` : "Choose a clear, useful topic.",
+    promotional ? "Create an engaging AK DEVELOP promotional channel post in English." : "Create a useful AK DEVELOP technology or coding knowledge post in English.",
+    lastTopic ? \`Avoid repeating this recent topic: \${lastTopic}.\` : "Choose a clear, useful topic.",
     "Return only the final post. Do not add writing notes or explain your process.",
   ].join("\n");
   const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
@@ -181,11 +188,72 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     }),
   });
   const data = await response.json() as { output_text?: string; error?: { message?: string } };
-  if (!response.ok) throw new Error(data.error?.message || `Gemini returned HTTP ${response.status}`);
+  if (!response.ok) throw new Error(data.error?.message || \`Gemini returned HTTP \${response.status}\`);
   const text = data.output_text?.trim();
   if (!text) throw new Error("Gemini returned an empty channel post.");
   const topic = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.replace(/^[:#*🎯📌✨🚀💡🧠🛠️📣\s]+/, "").slice(0, 180) || "AK DEVELOP technology post";
-  return { text: text.slice(0, 3900), topic };
+
+  let image: Buffer | undefined;
+  let imageMimeType: string | undefined;
+  const imagePrompt = [
+    "Create one premium 16:9 landscape social-media artwork for AK DEVELOP, a modern web development and Telegram automation studio.",
+    \`Visual topic: \${topic}.\`,
+    promotional
+      ? "Showcase a modern website and a Telegram business bot as elegant visual concepts."
+      : "Create a clear visual metaphor that makes the technology or coding topic easy to understand.",
+    "Use a refined red, cobalt blue, emerald green and white palette with polished lighting, clean composition and subtle technology details.",
+    "Professional, modern, high-quality, visually striking. Make it suitable for a Telegram channel post.",
+    "Do not include any text, letters, numbers, fake interface copy, logos or watermarks.",
+  ].join(" ");
+  try {
+    const imageResponse = await fetch(
+      \`https://generativelanguage.googleapis.com/v1beta/models/\${encodeURIComponent(config.geminiImageModel)}:generateContent\`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": config.geminiApiKey },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: imagePrompt }] }],
+          generationConfig: {
+            responseModalities: ["TEXT", "IMAGE"],
+            imageConfig: { aspectRatio: "16:9", imageSize: "1K" },
+          },
+        }),
+        signal: AbortSignal.timeout(22000),
+      },
+    );
+    const imageData = await imageResponse.json() as {
+      error?: { message?: string };
+      candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }> } }>;
+    };
+    if (!imageResponse.ok) throw new Error(imageData.error?.message || \`Image model returned HTTP \${imageResponse.status}\`);
+    const imagePart = imageData.candidates?.[0]?.content?.parts?.find((part) => part.inlineData?.data);
+    const base64 = imagePart?.inlineData?.data;
+    if (!base64) throw new Error("Image model returned no image data.");
+    image = Buffer.from(base64, "base64");
+    imageMimeType = imagePart?.inlineData?.mimeType || "image/png";
+    if (!image.length || image.length > 10 * 1024 * 1024) {
+      image = undefined;
+      imageMimeType = undefined;
+      throw new Error("Generated image was empty or exceeded Telegram's photo size limit.");
+    }
+  } catch (error) {
+    console.error("AI channel image generation failed; publishing the text post instead:", error);
+  }
+
+  return { text: text.slice(0, 900), topic, image, imageMimeType };
+}
+
+export async function sendGeneratedChannelPost(chatId: number, post: GeneratedChannelPost): Promise<void> {
+  if (post.image) {
+    try {
+      const filename = post.imageMimeType?.includes("jpeg") ? "ak-develop-channel.jpg" : "ak-develop-channel.png";
+      await bot.api.sendPhoto(chatId, new InputFile(post.image, filename), { caption: post.text.slice(0, 1000) });
+      return;
+    } catch (error) {
+      console.error("Telegram photo publishing failed; falling back to text:", error);
+    }
+  }
+  await bot.api.sendMessage(chatId, post.text.slice(0, 3900));
 }
 
 async function replyHome(ctx: any, language: Language): Promise<void> {
@@ -727,7 +795,7 @@ bot.callbackQuery(/^admin:channel_post_now:(-100\d+)$/, async (ctx) => {
       return ctx.reply("⚠️ Posting permission is missing. The channel was paused. Restore the bot's Post Messages permission, then enable it again.");
     }
     const post = await generateChannelPost(channel.posts_count, channel.last_topic);
-    await bot.api.sendMessage(channelId, post.text.slice(0, 3900));
+    await sendGeneratedChannelPost(channelId, post);
     await markBotChannelPublished(channelId, post.topic);
     await ctx.reply(`✅ A new post was published to ${safeText(channel.chat_title)}.`);
   } catch (error) {
