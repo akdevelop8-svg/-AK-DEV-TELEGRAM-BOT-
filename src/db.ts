@@ -4,13 +4,15 @@ import { config, hasDatabase } from "./config.js";
 export type SessionState =
   | "idle"
   | "order_details"
+  | "order_about"
   | "order_budget"
   | "order_deadline"
   | "order_attachments"
   | "assistant"
   | "admin_quote"
   | "admin_service_price"
-  | "admin_project_create";
+  | "admin_project_create"
+  | "admin_promo_setup";
 
 export interface BotSession {
   telegram_id: number;
@@ -181,18 +183,20 @@ export async function getAdminStats(): Promise<{ customers: number; orders: numb
 export async function createOrderRecord(input: {
   idempotencyKey: string;
   customerId: number;
+  projectName: string;
   serviceSlug: string;
   description: string;
   budget: string;
   deadline: string;
   attachments: Array<Record<string, unknown>>;
-}): Promise<{ id: string; created_at: string; service_slug: string; description: string; budget: string; deadline: string; attachments: Array<Record<string, unknown>> }> {
+}): Promise<{ id: string; created_at: string; project_name: string; service_slug: string; description: string; budget: string; deadline: string; attachments: Array<Record<string, unknown>> }> {
   const supabase = db();
   const { data, error } = await supabase
     .from("orders")
     .insert({
       idempotency_key: input.idempotencyKey,
       customer_telegram_id: input.customerId,
+      project_name: input.projectName,
       service_slug: input.serviceSlug,
       description: input.description,
       budget: input.budget,
@@ -200,11 +204,12 @@ export async function createOrderRecord(input: {
       attachments: input.attachments,
       status: "received",
     })
-    .select("id,created_at,service_slug,description,budget,deadline,attachments")
+    .select("id,created_at,project_name,service_slug,description,budget,deadline,attachments")
     .single();
   if (error?.code === "23505") {
     const { data: existing, error: lookupError } = await supabase.from("orders")
-      .select("id,created_at,service_slug,description,budget,deadline,attachments").eq("idempotency_key", input.idempotencyKey).single();
+      .select("id,created_at,project_name,service_slug,description,budget,deadline,attachments")
+      .eq("idempotency_key", input.idempotencyKey).single();
     if (lookupError) throw lookupError;
     return existing;
   }
@@ -290,4 +295,92 @@ export async function saveOrderQuote(id: string, quoteText: string, actorId: num
   });
   if (event.error) console.error("Order event insert failed:", event.error.message);
   return data;
+}
+
+
+export async function getPromotionContent(): Promise<{ photo_file_id: string | null; caption: string } | null> {
+  const { data, error } = await db().from("bot_promo_content")
+    .select("photo_file_id,caption").eq("id", "default").maybeSingle();
+  if (error) throw error;
+  return data ?? null;
+}
+
+export async function savePromotionContent(photoFileId: string, caption: string): Promise<void> {
+  const { error } = await db().from("bot_promo_content").upsert({
+    id: "default",
+    photo_file_id: photoFileId,
+    caption: caption.slice(0, 1000),
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw error;
+}
+
+export async function getGroupPromotion(chatId: number): Promise<any | null> {
+  const { data, error } = await db().from("bot_group_promotions")
+    .select("*").eq("chat_id", chatId).maybeSingle();
+  if (error) throw error;
+  return data ?? null;
+}
+
+export async function setGroupPromotion(chatId: number, title: string, enabled: boolean): Promise<void> {
+  const nextPostAt = enabled ? new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString() : null;
+  const { error } = await db().from("bot_group_promotions").upsert({
+    chat_id: chatId,
+    chat_title: title.slice(0, 250),
+    enabled,
+    next_post_at: nextPostAt,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw error;
+}
+
+export async function setGroupLeadDetection(chatId: number, title: string, enabled: boolean): Promise<void> {
+  const { error } = await db().from("bot_group_promotions").upsert({
+    chat_id: chatId,
+    chat_title: title.slice(0, 250),
+    lead_detection_enabled: enabled,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw error;
+}
+
+export async function isGroupLeadDetectionEnabled(chatId: number): Promise<boolean> {
+  const { data, error } = await db().from("bot_group_promotions")
+    .select("lead_detection_enabled").eq("chat_id", chatId).maybeSingle();
+  if (error) throw error;
+  return data?.lead_detection_enabled === true;
+}
+
+export async function canReplyToGroupLead(chatId: number): Promise<boolean> {
+  const { data, error } = await db().from("bot_group_promotions")
+    .select("last_lead_reply_at,lead_detection_enabled").eq("chat_id", chatId).maybeSingle();
+  if (error) throw error;
+  if (!data?.lead_detection_enabled) return false;
+  const last = data.last_lead_reply_at ? new Date(data.last_lead_reply_at).getTime() : 0;
+  if (Date.now() - last < 6 * 60 * 60 * 1000) return false;
+  const update = await db().from("bot_group_promotions").update({
+    last_lead_reply_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  }).eq("chat_id", chatId);
+  if (update.error) throw update.error;
+  return true;
+}
+
+export async function listDueGroupPromotions(): Promise<Array<{ chat_id: number; chat_title: string | null }>> {
+  const { data, error } = await db().from("bot_group_promotions")
+    .select("chat_id,chat_title").eq("enabled", true)
+    .lte("next_post_at", new Date().toISOString())
+    .order("next_post_at", { ascending: true }).limit(50);
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function markGroupPromotionPosted(chatId: number): Promise<void> {
+  const now = Date.now();
+  const { error } = await db().from("bot_group_promotions").update({
+    last_posted_at: new Date(now).toISOString(),
+    next_post_at: new Date(now + 3 * 60 * 60 * 1000).toISOString(),
+    updated_at: new Date(now).toISOString(),
+  }).eq("chat_id", chatId);
+  if (error) throw error;
 }

@@ -1,10 +1,15 @@
-import { Bot, webhookCallback } from "grammy";
+import { Bot, InputFile, webhookCallback } from "grammy";
 import { randomUUID } from "node:crypto";
-import OpenAI from "openai";
 import { config } from "./config.js";
 import {
   changeOrderStatus,
   clearSession,
+  getPromotionContent,
+  savePromotionContent,
+  setGroupPromotion,
+  setGroupLeadDetection,
+  isGroupLeadDetectionEnabled,
+  canReplyToGroupLead,
   createOrderRecord,
   databaseReady,
   ensureCustomer,
@@ -30,7 +35,6 @@ import { cancelKeyboard, homeKeyboard, keyboard, languageKeyboard, submitOrderKe
 import { t, type Language } from "./i18n.js";
 
 export const bot = new Bot(config.botToken);
-const ai = config.openAiApiKey ? new OpenAI({ apiKey: config.openAiApiKey }) : null;
 const localLanguages = new Map<number, Language>();
 
 const isAdmin = (telegramId: number): boolean => config.adminIds.includes(telegramId);
@@ -47,12 +51,6 @@ const serviceFallback: Record<string, { en: string; am: string; descriptionEn: s
     am: "Telegram Bot ልማት",
     descriptionEn: "Business automation bots, customer support flows, order management, admin tools, payments integrations and database-connected workflows.",
     descriptionAm: "የንግድ አውቶሜሽን ቦቶች፣ customer support፣ ትዕዛዝ አስተዳደር፣ admin tools እና ከዳታቤዝ ጋር የተገናኙ ሂደቶች።",
-  },
-  app: {
-    en: "Mobile App Development",
-    am: "የሞባይል App ልማት",
-    descriptionEn: "Android and cross-platform app experiences, user accounts, API integrations, notifications and production-ready interfaces.",
-    descriptionAm: "የAndroid እና cross-platform መተግበሪያዎች፣ የተጠቃሚ መለያዎች፣ API integrations እና notifications።",
   },
 };
 
@@ -101,6 +99,7 @@ async function notifyAdmins(order: any, customer: any): Promise<void> {
     `Telegram ID: ${customer.id}`,
     `Username: ${customer.username ? `@${customer.username}` : "not set"}`,
     `Service: ${order.service_slug}`,
+    `Project: ${safeText(order.project_name)}`,
     `Budget: ${safeText(order.budget)}`,
     `Deadline: ${safeText(order.deadline)}`,
     `Details: ${safeText(order.description)}`,
@@ -184,32 +183,101 @@ async function showService(ctx: any, language: Language, slug: string): Promise<
   });
 }
 
-async function answerAssistant(question: string, language: Language): Promise<string> {
-  if (!ai) return t(language, "assistantFallback");
-  let catalogue = Object.values(serviceFallback).map((s) => `${s.en}: ${s.descriptionEn}`).join("\n");
+async function answerAssistant(
+  question: string,
+  language: Language,
+  previousTextInteractionId?: string,
+  previousImageInteractionId?: string,
+): Promise<{ text: string; interactionId?: string; imageData?: string; imageMode: boolean }> {
+  if (!config.geminiApiKey) {
+    return {
+      text: language === "am"
+        ? "🤖 Gemini AI ገና አልተዋቀረም። ባለቤቱ የGemini API Key ካከለ በኋላ ይህን ረዳት መጠቀም ይችላሉ።"
+        : "🤖 Gemini AI is not configured yet. The bot owner needs to add the Gemini API key before the assistant can answer.",
+      imageMode: false,
+    };
+  }
+  let catalogue = Object.values(serviceFallback).map((s) => `${s.en}: ${s.descriptionEn}`).join("\\n");
   if (databaseReady()) {
     try {
       const services = await listServices();
-      if (services.length) catalogue = services.map((s) => `${s.title_en}: ${s.description_en}. Starting price: ${s.starting_price ?? "Quote required"}`).join("\n");
+      if (services.length) catalogue = services.map((s) => `${s.title_en}: ${s.description_en}. Starting price: ${s.starting_price ?? "Quote required"}`).join("\\n");
     } catch (error) { console.error("AI catalogue lookup failed:", error); }
   }
+  const wantsImage = /(?:generate|create|draw|make).{0,35}(?:image|picture|photo|illustration|logo|poster|banner)|(?:image|picture|photo|illustration|logo|poster|banner).{0,30}(?:generate|create|draw|make)|ምስል|ፎቶ|ስዕል|ሎጎ|ፖስተር|ባነር/i.test(question);
+  const model = wantsImage ? config.geminiImageModel : config.geminiModel;
+  const systemInstruction = `You are the friendly, capable AK Develop assistant. Reply in ${language === "am" ? "Amharic" : "English"} unless the user requests another language. Answer general questions helpfully and naturally. You represent AK Develop, whose active services are Website Development and Telegram Bot Development only. Company catalogue: ${catalogue}. Never invent company prices, delivery promises, client counts or portfolio claims. When asked for a quote, guide users to submit a project request; when pricing is absent, say a tailored quote is required. Be clear, respectful, practical and concise. Do not claim that you are a human.`;
+  const payload: Record<string, unknown> = {
+    model,
+    input: wantsImage ? `Create a high-quality image based on this request: ${question.slice(0, 1800)}` : question.slice(0, 3000),
+    store: true,
+  };
+  if (wantsImage) {
+    payload.response_format = { type: "image", mime_type: "image/png", aspect_ratio: "1:1", image_size: "1K" };
+    if (previousImageInteractionId) payload.previous_interaction_id = previousImageInteractionId;
+  } else {
+    payload.system_instruction = systemInstruction;
+    if (previousTextInteractionId) payload.previous_interaction_id = previousTextInteractionId;
+  }
   try {
-    const response = await ai.chat.completions.create({
-      model: config.openAiModel,
-      temperature: 0.25,
-      max_tokens: 350,
-      messages: [
-        {
-          role: "system",
-          content: `You are the AK Develop customer assistant. Reply in ${language === "am" ? "Amharic" : "English"}. Use only this catalogue as factual company information: ${catalogue}. The main priorities are website development first, Telegram bot development second, and mobile app development third. Never invent prices, delivery dates, customer counts, or portfolio claims. If exact pricing is not listed, explain that a tailored quote is needed. Be helpful, brief and invite the user to submit a project request when appropriate.`,
-        },
-        { role: "user", content: question.slice(0, 2000) },
-      ],
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": config.geminiApiKey },
+      body: JSON.stringify(payload),
     });
-    return response.choices[0]?.message?.content?.trim() || t(language, "assistantFallback");
+    const data = await response.json() as {
+      id?: string; output_text?: string; output_image?: { data?: string; mime_type?: string };
+      error?: { message?: string };
+    };
+    if (!response.ok) throw new Error(data.error?.message || `Gemini API returned HTTP ${response.status}`);
+    return {
+      text: data.output_text?.trim() || (wantsImage
+        ? (language === "am" ? "🎨 የጠየቁትን ምስል አዘጋጅቻለሁ።" : "🎨 Here's the image you requested.")
+        : (language === "am" ? "ይቅርታ፣ ምላሽ ማዘጋጀት አልተቻለም።" : "Sorry, I couldn't prepare a response.")),
+      interactionId: data.id,
+      imageData: data.output_image?.data,
+      imageMode: wantsImage,
+    };
   } catch (error) {
-    console.error("AI assistant request failed:", error);
-    return t(language, "assistantFallback");
+    console.error("Gemini assistant request failed:", error);
+    return { text: language === "am" ? "የAI ምላሽ ማግኘት አልተቻለም። እባክዎ በኋላ ይሞክሩ።" : "The AI assistant is temporarily unavailable. Please try again shortly.", imageMode: wantsImage };
+  }
+}
+
+async function isGroupAdministrator(chatId: number, userId: number): Promise<boolean> {
+  try {
+    const member = await bot.api.getChatMember(chatId, userId);
+    return member.status === "creator" || member.status === "administrator";
+  } catch (error) {
+    console.error("Group administrator check failed:", error);
+    return false;
+  }
+}
+
+async function sendPromotion(chatId: number): Promise<void> {
+  const content = await getPromotionContent();
+  if (!content || (!content.photo_file_id && !content.caption)) throw new Error("No promotion content configured.");
+  if (content.photo_file_id) await bot.api.sendPhoto(chatId, content.photo_file_id, { caption: content.caption.slice(0, 1000) || undefined });
+  else await bot.api.sendMessage(chatId, content.caption.slice(0, 4000));
+}
+
+async function maybeReplyToGroupLead(ctx: any, messageText: string): Promise<void> {
+  const chatId = Number(ctx.chat.id);
+  const signal = /(?:looking for|need|want|recommend).{0,60}(?:website|web developer|web designer|web design|developer|landing page)|(?:website|web developer|web designer|web design|landing page).{0,60}(?:needed|looking for|recommend|hire|build)|(?:ድረ.?ገጽ|ዌብሳይት|ድረ ገጽ).{0,60}(?:እፈልጋለሁ|ያስፈልገኛል|ማን ይሰራል|ሰው እፈልጋለሁ)/i;
+  if (!signal.test(messageText) || !(await isGroupLeadDetectionEnabled(chatId)) || !(await canReplyToGroupLead(chatId))) return;
+  const me = await bot.api.getMe();
+  const link = me.username ? `https://t.me/${me.username}?start=group_lead` : "";
+  const reply = ctx.from?.language_code === "am"
+    ? "👋 ድረ-ገጽ ወይም Website ማሰራት ከፈለጉ AK Develop ሊረዳዎት ይችላል። ፍላጎትዎን በቀጥታ ለመላክ ከታች ያለውን ቁልፍ ይጫኑ።"
+    : "👋 Need a website or landing page? AK Develop can help with planning and development. Tap below to share your requirements directly.";
+  await ctx.reply(reply, {
+    reply_parameters: { message_id: ctx.message.message_id },
+    ...(link ? { reply_markup: keyboard([{ text: "💬 Talk to AK Develop", url: link, style: "primary" }]) as any } : {}),
+  });
+  for (const adminId of config.adminIds) {
+    try {
+      await bot.api.sendMessage(adminId, `🎯 Possible website lead in ${ctx.chat.title ?? "a group"}\\nUser: ${ctx.from?.first_name ?? "Unknown"} ${ctx.from?.username ? "(@" + ctx.from.username + ")" : ""}\\nMessage: ${messageText.slice(0, 500)}`);
+    } catch (error) { console.error("Could not notify admin about group lead:", error); }
   }
 }
 
@@ -217,7 +285,11 @@ bot.command("start", async (ctx) => {
   if (!ctx.from) return;
   await touchCustomer(ctx.from!);
   const language = await languageFor(ctx.from!.id);
-  await ctx.reply(t(language, "welcome"), { parse_mode: "Markdown" });
+  const logoUrl = config.botLogoUrl || (config.appUrl ? `${config.appUrl}/ak-develop-logo.png` : "");
+  if (logoUrl) {
+    try { await ctx.replyWithPhoto(logoUrl, { caption: t(language, "welcome"), parse_mode: "Markdown" }); }
+    catch (error) { console.error("Bot logo delivery failed:", error); await ctx.reply(t(language, "welcome"), { parse_mode: "Markdown" }); }
+  } else await ctx.reply(t(language, "welcome"), { parse_mode: "Markdown" });
   await replyHome(ctx, language);
 });
 
@@ -422,6 +494,7 @@ async function submitOrder(ctx: any): Promise<void> {
     const order = await createOrderRecord({
       customerId: ctx.from!.id,
       idempotencyKey: String(payload.idempotency_key ?? randomUUID()),
+      projectName: String(payload.project_name ?? "Untitled project"),
       serviceSlug: String(payload.service_slug ?? "website"),
       description: String(payload.description ?? ""),
       budget: String(payload.budget ?? "Not specified"),
@@ -571,6 +644,7 @@ bot.callbackQuery(/^admin:view:([0-9a-f-]{36})$/i, async (ctx) => {
       `ID: ${order.id}`,
       `Customer ID: ${order.customer_telegram_id}`,
       `Service: ${order.service_slug}`,
+      `Project: ${safeText(order.project_name)}`,
       `Status: ${order.status}`,
       `Budget: ${safeText(order.budget)}`,
       `Deadline: ${safeText(order.deadline)}`,
@@ -617,9 +691,61 @@ bot.callbackQuery(/^admin:quote:([0-9a-f-]{36})$/i, async (ctx) => {
   await ctx.reply(t(language, "quotePrompt"), { reply_markup: cancelKeyboard(language) as any });
 });
 
+bot.command("promo_set", async (ctx) => {
+  if (!ctx.from) return;
+  if (!isAdmin(ctx.from.id)) return ctx.reply(t(await languageFor(ctx.from.id), "adminOnly"));
+  if (ctx.chat.type !== "private") return ctx.reply("🔐 Please send /promo_set to the bot in a private chat.");
+  await touchCustomer(ctx.from);
+  await setSession(ctx.from.id, "admin_promo_setup", {});
+  await ctx.reply("📣 Send one promotional photo with its caption. This will be used only in groups where a group admin enables /promo_enable.");
+});
+
+bot.command("promo_enable", async (ctx) => {
+  if (!ctx.from || (ctx.chat.type !== "group" && ctx.chat.type !== "supergroup")) return ctx.reply("Use /promo_enable inside a group.");
+  if (!(await isGroupAdministrator(ctx.chat.id, ctx.from.id))) return ctx.reply("🔐 A group administrator must enable scheduled promotions.");
+  try {
+    const content = await getPromotionContent();
+    if (!content || (!content.photo_file_id && !content.caption)) return ctx.reply("No promotion saved yet. The bot owner must send /promo_set privately first.");
+    await setGroupPromotion(ctx.chat.id, ctx.chat.title ?? "Telegram group", true);
+    return ctx.reply("✅ Scheduled promotion enabled for this group. The first post is due in 3 hours; use /promo_now to post immediately.");
+  } catch (error) { console.error("Enable group promo failed:", error); return ctx.reply("⚠️ Could not enable promotions."); }
+});
+
+bot.command("promo_disable", async (ctx) => {
+  if (!ctx.from || (ctx.chat.type !== "group" && ctx.chat.type !== "supergroup")) return ctx.reply("Use /promo_disable inside the group.");
+  if (!(await isGroupAdministrator(ctx.chat.id, ctx.from.id))) return ctx.reply("🔐 A group administrator must disable promotions.");
+  await setGroupPromotion(ctx.chat.id, ctx.chat.title ?? "Telegram group", false);
+  return ctx.reply("🛑 Scheduled promotions are disabled in this group.");
+});
+
+bot.command("promo_now", async (ctx) => {
+  if (!ctx.from || (ctx.chat.type !== "group" && ctx.chat.type !== "supergroup")) return;
+  if (!(await isGroupAdministrator(ctx.chat.id, ctx.from.id))) return ctx.reply("🔐 Group admin only.");
+  try { await sendPromotion(ctx.chat.id); return ctx.reply("✅ Promotion sent."); }
+  catch (error) { console.error("Manual group promo failed:", error); return ctx.reply("⚠️ No promotion saved yet. Send /promo_set privately first."); }
+});
+
+bot.command("leads_enable", async (ctx) => {
+  if (!ctx.from || (ctx.chat.type !== "group" && ctx.chat.type !== "supergroup")) return;
+  if (!(await isGroupAdministrator(ctx.chat.id, ctx.from.id))) return ctx.reply("🔐 Group admin only.");
+  await setGroupLeadDetection(ctx.chat.id, ctx.chat.title ?? "Telegram group", true);
+  return ctx.reply("✅ Opt-in lead replies enabled. The bot only answers clear requests for website/web-development help; it will not DM group members.");
+});
+
+bot.command("leads_disable", async (ctx) => {
+  if (!ctx.from || (ctx.chat.type !== "group" && ctx.chat.type !== "supergroup")) return;
+  if (!(await isGroupAdministrator(ctx.chat.id, ctx.from.id))) return ctx.reply("🔐 Group admin only.");
+  await setGroupLeadDetection(ctx.chat.id, ctx.chat.title ?? "Telegram group", false);
+  return ctx.reply("🛑 Lead replies are disabled in this group.");
+});
+
 bot.on("message:text", async (ctx) => {
   if (!ctx.from) return;
   const text = ctx.message.text.trim();
+  if (ctx.chat.type === "group" || ctx.chat.type === "supergroup") {
+    if (!text.startsWith("/")) await maybeReplyToGroupLead(ctx, text);
+    return;
+  }
   if (text.startsWith("/")) return;
   const language = await languageFor(ctx.from!.id);
   if (!databaseReady()) return ctx.reply(t(language, "unknown"));
@@ -631,8 +757,22 @@ bot.on("message:text", async (ctx) => {
   if (!session || session.state === "idle") return ctx.reply(t(language, "unknown"));
 
   if (session.state === "assistant") {
-    const answer = await answerAssistant(text, language);
-    return ctx.reply(answer, { reply_markup: cancelKeyboard(language) as any });
+    const previousTextId = String(session.payload.previous_text_interaction_id ?? "") || undefined;
+    const previousImageId = String(session.payload.previous_image_interaction_id ?? "") || undefined;
+    const answer = await answerAssistant(text, language, previousTextId, previousImageId);
+    const nextPayload = { ...session.payload };
+    if (answer.interactionId) {
+      if (answer.imageMode) nextPayload.previous_image_interaction_id = answer.interactionId;
+      else nextPayload.previous_text_interaction_id = answer.interactionId;
+      await setSession(ctx.from!.id, "assistant", nextPayload);
+    }
+    if (answer.imageData) {
+      try {
+        const file = new InputFile(Buffer.from(answer.imageData, "base64"), "ak-develop-ai-image.png");
+        return ctx.replyWithPhoto(file, { caption: answer.text.slice(0, 900), reply_markup: cancelKeyboard(language) as any });
+      } catch (error) { console.error("Generated image send failed:", error); }
+    }
+    return ctx.reply(answer.text, { reply_markup: cancelKeyboard(language) as any });
   }
 
   if (session.state === "admin_quote") {
@@ -676,6 +816,11 @@ bot.on("message:text", async (ctx) => {
 
   const payload = { ...session.payload };
   if (session.state === "order_details") {
+    payload.project_name = text.slice(0, 160);
+    await setSession(ctx.from!.id, "order_about", payload);
+    return ctx.reply(t(language, "askAboutProject"), { reply_markup: cancelKeyboard(language) as any });
+  }
+  if (session.state === "order_about") {
     payload.description = text.slice(0, 2500);
     await setSession(ctx.from!.id, "order_budget", payload);
     return ctx.reply(t(language, "askBudget"), { reply_markup: cancelKeyboard(language) as any });
@@ -700,6 +845,15 @@ bot.on(["message:photo", "message:video", "message:document"], async (ctx) => {
   if (!ctx.from || !databaseReady()) return;
   try {
     const session = await getSession(ctx.from!.id);
+    if (session?.state === "admin_promo_setup") {
+      if (!isAdmin(ctx.from!.id)) return ctx.reply(t(await languageFor(ctx.from!.id), "adminOnly"));
+      const message = ctx.message;
+      if (!("photo" in message) || !message.photo?.length) return ctx.reply("Please send one photo with a caption.");
+      const photo = message.photo[message.photo.length - 1];
+      await savePromotionContent(photo.file_id, "caption" in message ? (message.caption ?? "") : "");
+      await clearSession(ctx.from!.id);
+      return ctx.reply("✅ Promotion photo and caption saved. A group admin can now use /promo_enable in an opted-in group.");
+    }
     if (!session || session.state !== "order_attachments") return;
     const message = ctx.message;
     let attachment: Record<string, unknown> | null = null;

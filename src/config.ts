@@ -19,8 +19,11 @@ export const config = {
     .filter((value) => Number.isSafeInteger(value) && value > 0),
   supabaseUrl: process.env.SUPABASE_URL?.trim() ?? "",
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "",
-  openAiApiKey: process.env.OPENAI_API_KEY?.trim() ?? "",
-  openAiModel: process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini",
+  geminiApiKey: process.env.GEMINI_API_KEY?.trim() ?? "",
+  geminiModel: process.env.GEMINI_MODEL?.trim() || "gemini-3.6-flash",
+  geminiImageModel: process.env.GEMINI_IMAGE_MODEL?.trim() || "gemini-3.1-flash-image",
+  botLogoUrl: process.env.BOT_LOGO_URL?.trim() ?? "",
+  cronSecret: process.env.CRON_SECRET?.trim() ?? "",
   supportUsername: process.env.SUPPORT_USERNAME?.trim().replace(/^@/, "") ?? "",
   websiteUrl: process.env.WEBSITE_URL?.trim() ?? "",
 };
