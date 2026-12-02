@@ -18,7 +18,7 @@ export const keyboard = (...rows: InlineButton[][]): InlineKeyboardMarkup => ({
         : button.callback_data?.includes("submit") || button.callback_data?.includes("accept")
           ? "success"
           : "primary"
-    ),
+    ) as ButtonStyle,
   }))),
 });
 
