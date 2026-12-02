@@ -54,7 +54,7 @@ export default async function handler(req: RequestWithHeaders, res: ServerRespon
           continue;
         }
 
-        await bot.api.sendMessage(channel.chat_id, post.text.slice(0, 3900), { disable_web_page_preview: false });
+        await bot.api.sendMessage(channel.chat_id, post.text.slice(0, 3900));
         await markBotChannelPublished(channel.chat_id, post.topic);
         posted += 1;
         results.push({ channel: channel.chat_title, status: "posted" });
