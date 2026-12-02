@@ -10,7 +10,7 @@ export default function handler(_req: IncomingMessage, res: ServerResponse): voi
     service: "ak-dev-telegram-bot",
     botConfigured,
     databaseConfigured,
-    adminConfigured: Boolean(process.env.ADMIN_TELEGRAM_IDS?.trim()),
+    adminConfigured: Boolean((process.env.ADMIN_TELEGRAM_IDS ?? process.env.ADMIN_TELEGRAM_ID)?.trim()),
     timestamp: new Date().toISOString(),
   }));
 }
