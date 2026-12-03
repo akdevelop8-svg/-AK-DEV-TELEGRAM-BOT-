@@ -222,7 +222,7 @@ function assistantFailureMessage(error: unknown, language: "am" | "en"): string 
       ? "ይቅርታ፣ የAI አገልግሎቱ የGemini API Key ቅንብር ችግር አለበት። Admin በVercel Environment Variables ውስጥ GEMINI_API_KEY ማስተካከል አለበት። ሌሎች የቦቱ አገልግሎቶች ግን ይሰራሉ።"
       : "Sorry, the AI service has a Gemini API key configuration problem. The admin needs to check GEMINI_API_KEY in Vercel Environment Variables. The bot's other services are still available.";
   }
-  if (message === "GEMINI_RATE_LIMIT") {
+  if (message.startsWith("GEMINI_RATE_LIMIT")) {
     return language === "am"
       ? "ይቅርታ፣ AI ጥያቄዎች ለጊዜው ብዙ ሆነዋል። እባክዎ በጥቂት ጊዜ እንደገና ይሞክሩ።"
       : "Sorry, the AI service is temporarily at its request limit. Please try again shortly.";
