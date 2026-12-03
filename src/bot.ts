@@ -271,7 +271,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
             imageConfig: { aspectRatio: "16:9", imageSize: "1K" },
           },
         }),
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.timeout(8000),
       },
     );
     const imageData = await imageResponse.json() as {
