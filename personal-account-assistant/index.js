@@ -141,6 +141,7 @@ async function bootSavedSession() {
   }
 }
 
+app.get("/", async (req, reply) => reply.type("text/html; charset=utf-8").send(await fs.readFile(path.join(process.cwd(), "admin.html"), "utf8")));
 app.get("/health", async () => ({ ok: true, telegramConnected: Boolean(telegram), paused: state.paused }));
 app.get("/status", async (req, reply) => {
   if (!auth(req, reply)) return;
