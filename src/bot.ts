@@ -55,6 +55,16 @@ void Promise.all([
 // Keep private chats tidy. Text replies remove the prior bot response; callback
 // navigation edits the clicked bot message in place whenever Telegram allows it.
 bot.use(async (ctx: any, next: () => Promise<void>) => {
+  if (typeof ctx.answerCallbackQuery === "function") {
+    const originalAnswer = ctx.answerCallbackQuery.bind(ctx);
+    ctx.answerCallbackQuery = async (...args: any[]) => {
+      try { return await originalAnswer(...args); }
+      catch (error) {
+        console.warn("Telegram callback acknowledgement failed; continuing update:", safeErrorText(error));
+        return false;
+      }
+    };
+  }
   const userId = ctx.from?.id;
   const chatId = ctx.chat?.id;
   if (ctx.chat && ctx.chat.type !== "private") return;
@@ -149,6 +159,11 @@ bot.use(async (ctx: any, next: () => Promise<void>) => {
 });
 
 registerAgencyFeatures(bot);
+
+function safeErrorText(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  return raw.replace(/bot\\d+:[A-Za-z0-9_-]+/g, "bot[REDACTED]").slice(0, 500);
+}
 
 const isAdmin = (telegramId: number): boolean => config.adminIds.includes(telegramId);
 const safeText = (value: unknown): string => String(value ?? "").replace(/[<>]/g, "").slice(0, 3500);
@@ -315,39 +330,42 @@ async function showAdminPanel(ctx: any, language: Language): Promise<void> {
   });
 }
 
-async function notifyAdmins(order: any, customer: any): Promise<void> {
-  const text = [
+async function notifyAdmins(order: any, customer: any): Promise<boolean> {
+  const message = [
     "🆕 NEW ORDER — AK DEVELOP",
-    `Order: ${order.id}`,
-    `Customer: ${customer.first_name ?? ""} ${customer.last_name ?? ""}`.trim(),
-    `Telegram ID: ${customer.id}`,
-    `Username: ${customer.username ? `@${customer.username}` : "not set"}`,
-    `Service: ${order.service_slug}`,
-    `Project: ${safeText(order.project_name)}`,
-    `Budget: ${safeText(order.budget)}`,
-    `Deadline: ${safeText(order.deadline)}`,
-    `Details: ${safeText(order.description)}`,
-    `Attachments: ${(order.attachments ?? []).length}`,
+    "Order: " + order.id,
+    ("Customer: " + (customer.first_name ?? "") + " " + (customer.last_name ?? "")).trim(),
+    "Telegram ID: " + customer.id,
+    "Username: " + (customer.username ? "@" + customer.username : "not set"),
+    "Service: " + order.service_slug,
+    "Project: " + safeText(order.project_name),
+    "Budget: " + safeText(order.budget),
+    "Deadline: " + safeText(order.deadline),
+    "Details: " + safeText(order.description),
+    "Attachments: " + (order.attachments ?? []).length,
   ].join("\n");
   const actions = keyboard(
-    [{ text: "✅ Accept", callback_data: `admin:accept:${order.id}`, style: "success" }, { text: "💬 Send quote", callback_data: `admin:quote:${order.id}`, style: "primary" }],
-    [{ text: "⚙ In progress", callback_data: `admin:progress:${order.id}` }, { text: "❌ Reject", callback_data: `admin:reject:${order.id}`, style: "danger" }],
+    [{ text: "✅ Accept", callback_data: "admin:accept:" + order.id, style: "success" }, { text: "💬 Send quote", callback_data: "admin:quote:" + order.id, style: "primary" }],
+    [{ text: "⚙ In progress", callback_data: "admin:progress:" + order.id }, { text: "❌ Reject", callback_data: "admin:reject:" + order.id, style: "danger" }],
   );
+  let delivered = 0;
   for (const adminId of config.adminIds) {
     try {
-      await bot.api.sendMessage(adminId, text, { reply_markup: actions as any });
+      await bot.api.sendMessage(adminId, message, { reply_markup: actions as any });
+      delivered += 1;
       for (const item of (order.attachments ?? []) as Array<Record<string, unknown>>) {
         const fileId = String(item.file_id ?? "");
         if (!fileId) continue;
-        const caption = `Reference file for order ${order.id}`;
+        const caption = "Reference file for order " + order.id;
         if (item.type === "photo") await bot.api.sendPhoto(adminId, fileId, { caption });
         else if (item.type === "video") await bot.api.sendVideo(adminId, fileId, { caption });
         else if (item.type === "document") await bot.api.sendDocument(adminId, fileId, { caption });
       }
     } catch (error) {
-      console.error(`Could not notify admin ${adminId}:`, error);
+      console.error("Could not notify admin " + adminId + ":", safeErrorText(error));
     }
   }
+  return delivered > 0;
 }
 
 async function showServices(ctx: any, language: Language): Promise<void> {
@@ -597,7 +615,7 @@ bot.callbackQuery(/^package:(basic|growth|pro|premium|elite)$/, async (ctx) => {
   }
 });
 
-bot.callbackQuery(/^order:([a-z0-9_-]+)$/, async (ctx) => {
+bot.callbackQuery(/^order:(website|bot)$/, async (ctx) => {
   await ctx.answerCallbackQuery();
   const language = await languageFor(ctx.from!.id);
   if (!databaseReady()) return ctx.reply(t(language, "noDatabase"));
@@ -667,11 +685,17 @@ async function submitOrder(ctx: any): Promise<void> {
       deadline: String(payload.deadline ?? "Not specified"),
       attachments: Array.isArray(payload.attachments) ? payload.attachments as Array<Record<string, unknown>> : [],
     });
+    const adminNotified = await notifyAdmins(order, ctx.from!);
     await clearSession(ctx.from!.id);
-    await ctx.reply(t(language, "orderSaved").replace("{id}", order.id));
-    await notifyAdmins(order, ctx.from!);
+    const confirmationKey = adminNotified ? "orderSaved" : "orderSavedPendingAdmin";
+    await ctx.reply(t(language, confirmationKey).replace("{id}", order.id), {
+      reply_markup: keyboard(
+        [{ text: language === "am" ? "📦 ትዕዛዞቼን እይ" : "📦 Track my order", callback_data: "menu:orders", style: "success" }],
+        [{ text: language === "am" ? "🏠 ዋና ምናሌ" : "🏠 Main menu", callback_data: "menu:home", style: "primary" }],
+      ) as any,
+    });
   } catch (error) {
-    console.error("Order submission failed:", error);
+    console.error("Order submission failed:", safeErrorText(error));
     await ctx.reply(t(language, "orderFailed"));
   }
 }
@@ -1096,7 +1120,7 @@ bot.on(["message:photo", "message:video", "message:document"], async (ctx) => {
 });
 
 bot.catch((error) => {
-  console.error("Telegram update failed:", error.error);
+  console.error("Telegram update failed:", safeErrorText(error.error));
 });
 
 export const telegramWebhook = webhookCallback(bot, "http");
