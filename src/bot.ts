@@ -959,7 +959,7 @@ bot.callbackQuery(/^admin:channel_post_now:(-100\d+)$/, async (ctx) => {
     }
     const post = await generateChannelPost(channel.posts_count, channel.last_topic);
     await sendGeneratedChannelPost(channelId, post);
-    await markBotChannelPublished(channelId, post.topic);
+    await markBotChannelPublished(channelId, post.topic, "manual");
     await ctx.reply(`✅ A new post was published to ${safeText(channel.chat_title)}.`);
   } catch (error) {
     const detail = safeErrorText(error).replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]").slice(0, 300);
