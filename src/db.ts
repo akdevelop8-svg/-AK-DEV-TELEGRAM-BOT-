@@ -411,9 +411,8 @@ export async function markBotChannelPublished(
   // Manual publishing must not move the independent daily automation schedule.
   // Only a successful scheduled post advances next_post_at to tomorrow's run.
   if (source === "scheduled") {
-    const nextPostAt = new Date(now);
-    nextPostAt.setUTCDate(nextPostAt.getUTCDate() + 1);
-    nextPostAt.setUTCHours(8, 55, 0, 0);
+    // Six scheduled posts per day: the Vercel cron runs every four hours.
+    const nextPostAt = new Date(now.getTime() + 4 * 60 * 60 * 1000);
     updates.next_post_at = nextPostAt.toISOString();
   }
 
