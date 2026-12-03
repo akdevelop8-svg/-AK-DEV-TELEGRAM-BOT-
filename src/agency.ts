@@ -7,6 +7,11 @@ import {
 import { config } from "./config.js";
 import { getWebsitePackage, websitePackages } from "./pricing.js";
 
+function safeErrorText(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  return raw.replace(/bot\d+:[A-Za-z0-9_-]+/g, "bot[REDACTED]").slice(0, 500);
+}
+
 const isAdmin = (id: number): boolean => config.adminIds.includes(id);
 const clean = (value: unknown, max = 500): string =>
   String(value ?? "").replace(/[<>]/g, "").replace(/[\u0000-\u001F]+/g, " ").trim().slice(0, max);
@@ -49,7 +54,7 @@ async function showCustomerOrders(ctx: any): Promise<void> {
       : "📦 YOUR ORDERS\nChoose an order to view its status and activity timeline.",
       { reply_markup: markup(...rows) });
   } catch (error) {
-    console.error("Customer order list failed:", error);
+    console.error("Customer order list failed:", safeErrorText(error));
     await ctx.reply("Could not load your orders right now. Please try again.");
   }
 }
@@ -84,7 +89,7 @@ async function showOrderDetails(ctx: any, orderId: string): Promise<void> {
     rows.push([{ text: "⬅ My orders", callback_data: "menu:orders" }]);
     await ctx.reply(lines.join("\n").slice(0, 3900), { reply_markup: markup(...rows) });
   } catch (error) {
-    console.error("Order detail load failed:", error);
+    console.error("Order detail load failed:", safeErrorText(error));
     await ctx.reply("Could not load the order timeline. Please try again.");
   }
 }
@@ -138,7 +143,7 @@ async function showReferralDashboard(ctx: any, bot: any): Promise<void> {
       : message,
       { reply_markup: markup(...rows) });
   } catch (error) {
-    console.error("Referral dashboard failed:", error);
+    console.error("Referral dashboard failed:", safeErrorText(error));
     await ctx.reply("Could not load referral information. Please try again.");
   }
 }
@@ -212,7 +217,7 @@ async function showAdminDashboard(ctx: any): Promise<void> {
       [{ text: "⬅ Admin panel", callback_data: "admin:panel" }],
     ) });
   } catch (error) {
-    console.error("Agency dashboard failed:", error);
+    console.error("Agency dashboard failed:", safeErrorText(error));
     await ctx.reply("Could not load the agency dashboard. Check the database migration.");
   }
 }
@@ -240,7 +245,7 @@ async function showAdminReviews(ctx: any): Promise<void> {
       reply_markup: markup(...rows),
     });
   } catch (error) {
-    console.error("Review manager failed:", error);
+    console.error("Review manager failed:", safeErrorText(error));
     await ctx.reply("Could not load customer reviews.");
   }
 }
@@ -273,7 +278,7 @@ async function showAdminReferrals(ctx: any): Promise<void> {
       reply_markup: markup(...rows),
     });
   } catch (error) {
-    console.error("Referral manager failed:", error);
+    console.error("Referral manager failed:", safeErrorText(error));
     await ctx.reply("Could not load referral rewards.");
   }
 }
@@ -296,7 +301,7 @@ export function registerAgencyFeatures(bot: any): void {
             if (linked) console.info("Referral attributed for Telegram customer", user.id);
           }
         } catch (error) {
-          console.error("Referral start handling failed:", error);
+          console.error("Referral start handling failed:", safeErrorText(error));
         }
       }
       return next();
@@ -304,7 +309,7 @@ export function registerAgencyFeatures(bot: any): void {
 
     if (text.startsWith("/cancel")) {
       if (databaseReady()) {
-        try { await clearSession(user.id); } catch (error) { console.error(error); }
+        try { await clearSession(user.id); } catch (error) { console.error(safeErrorText(error)); }
       }
       await ctx.reply("✅ Current step cancelled. Use /start to reopen the menu.");
       return;
@@ -313,14 +318,14 @@ export function registerAgencyFeatures(bot: any): void {
     if (text && !text.startsWith("/") && databaseReady()) {
       let session: any = null;
       try { session = await getSession(user.id); }
-      catch (error) { console.error("Agency session lookup failed:", error); }
+      catch (error) { console.error("Agency session lookup failed:", safeErrorText(error)); }
       if (session?.state === "agency_assistant") {
         const language = await languageFor(user.id);
         await ctx.replyWithChatAction("typing").catch(() => undefined);
         try {
           await ctx.reply(await answerCustomerQuestion(text, language));
         } catch (error) {
-          console.error("Customer AI assistant failed:", error);
+          console.error("Customer AI assistant failed:", safeErrorText(error));
           await ctx.reply(language === "am"
             ? "AI Assistant ለጊዜው አልተገኘም። በ@ak_develop2 ያነጋግሩን።"
             : "The AI assistant is temporarily unavailable. Please contact @ak_develop2.");
@@ -335,7 +340,7 @@ export function registerAgencyFeatures(bot: any): void {
           await clearSession(user.id);
           await ctx.reply(created ? "🙏 Thank you! Your review has been saved." : "A review has already been submitted for this order.");
         } catch (error) {
-          console.error("Review submission failed:", error);
+          console.error("Review submission failed:", safeErrorText(error));
           await ctx.reply("This order could not be reviewed. Only completed orders can receive one review.");
         }
         return;
@@ -363,7 +368,7 @@ export function registerAgencyFeatures(bot: any): void {
           ];
           await ctx.reply(lines.join("\n"), { reply_markup: markup([{ text: "⬅ Agency dashboard", callback_data: "admin:dashboard" }]) });
         } catch (error) {
-          console.error("Admin customer lookup failed:", error);
+          console.error("Admin customer lookup failed:", safeErrorText(error));
           await ctx.reply("Customer lookup failed. Please try again.");
         }
         return;
@@ -390,11 +395,11 @@ export function registerAgencyFeatures(bot: any): void {
               " ETB. This is a reward record; payment is arranged separately by the AK DEVELOP team.",
             );
           } catch (notifyError) {
-            console.error("Referrer reward notification failed:", notifyError);
+            console.error("Referrer reward notification failed:", safeErrorText(notifyError));
           }
           await ctx.reply("✅ Referral reward recorded as approved: " + amount.toLocaleString("en-US") + " ETB.");
         } catch (error) {
-          console.error("Referral reward approval failed:", error);
+          console.error("Referral reward approval failed:", safeErrorText(error));
           await ctx.reply("Could not approve this reward. It may no longer be pending.");
         }
         return;
@@ -474,7 +479,7 @@ export function registerAgencyFeatures(bot: any): void {
         }))),
       });
     } catch (error) {
-      console.error("Review start failed:", error);
+      console.error("Review start failed:", safeErrorText(error));
       await ctx.reply("Could not start the review.");
     }
   });
@@ -490,7 +495,7 @@ export function registerAgencyFeatures(bot: any): void {
         reply_markup: markup([{ text: "Skip comment", callback_data: "review:skip" }]),
       });
     } catch (error) {
-      console.error("Review rating failed:", error);
+      console.error("Review rating failed:", safeErrorText(error));
       await ctx.reply("Could not save the rating. Please try again.");
     }
   });
@@ -505,7 +510,7 @@ export function registerAgencyFeatures(bot: any): void {
       await clearSession(ctx.from.id);
       await ctx.reply(created ? "🙏 Thank you! Your review has been saved." : "A review already exists for this order.");
     } catch (error) {
-      console.error("Review skip failed:", error);
+      console.error("Review skip failed:", safeErrorText(error));
       await ctx.reply("Could not save the review. Only completed orders can be reviewed.");
     }
   });
@@ -534,7 +539,7 @@ export function registerAgencyFeatures(bot: any): void {
       await setCustomerReviewVisibility(review.id, !review.visible);
       await ctx.reply("✅ Review visibility updated.");
     } catch (error) {
-      console.error("Review moderation failed:", error);
+      console.error("Review moderation failed:", safeErrorText(error));
       await ctx.reply("Could not update review visibility.");
     }
   });
@@ -559,11 +564,11 @@ export function registerAgencyFeatures(bot: any): void {
       try {
         await bot.api.sendMessage(reward.referrer_telegram_id, "An AK DEVELOP referral reward request was reviewed and not approved.");
       } catch (notifyError) {
-        console.error("Referral rejection notification failed:", notifyError);
+        console.error("Referral rejection notification failed:", safeErrorText(notifyError));
       }
       await ctx.reply("Referral reward marked as rejected.");
     } catch (error) {
-      console.error("Referral reward rejection failed:", error);
+      console.error("Referral reward rejection failed:", safeErrorText(error));
       await ctx.reply("Could not reject this reward.");
     }
   });
