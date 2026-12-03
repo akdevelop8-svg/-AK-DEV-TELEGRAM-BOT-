@@ -5,6 +5,7 @@ import {
   listReferralRewards, recordReferral, setCustomerReviewVisibility, setReferralRewardStatus, setSession,
 } from "./db.js";
 import { config } from "./config.js";
+import { generateGeminiText } from "./gemini.js";
 import { getWebsitePackage, websitePackages } from "./pricing.js";
 
 function safeErrorText(error: unknown): string {
@@ -150,28 +151,6 @@ async function showReferralDashboard(ctx: any, bot: any): Promise<void> {
 
 type AssistantHistoryItem = { role: "customer" | "assistant"; text: string };
 
-type GeminiGenerateContentResponse = {
-  candidates?: Array<{
-    content?: { parts?: Array<{ text?: string }> };
-    finishReason?: string;
-  }>;
-  promptFeedback?: { blockReason?: string };
-  error?: { message?: string; status?: string; code?: number };
-};
-
-function extractGeminiText(data: GeminiGenerateContentResponse): string {
-  return (data.candidates ?? [])
-    .flatMap((candidate) => candidate.content?.parts ?? [])
-    .map((part) => typeof part.text === "string" ? part.text.trim() : "")
-    .filter(Boolean)
-    .join("\n\n")
-    .trim();
-}
-
-function wait(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
-
 function geminiHttpError(status: number, detail: string): Error {
   const safeDetail = detail.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]").slice(0, 220);
   if (status === 401 || status === 403) return new Error("GEMINI_API_KEY_REJECTED");
@@ -185,76 +164,14 @@ async function generateGeminiAnswer(
   prompt: string,
   systemInstruction: string,
 ): Promise<string> {
-  // Use the standard GenerateContent endpoint for the customer assistant.
-  // Retry transient failures, then fall back to the lightweight stable model.
-  const models = [...new Set([config.geminiModel, "gemini-3.5-flash-lite"])];
-  let lastError: Error = new Error("GEMINI_UNAVAILABLE");
-
-  for (const model of models) {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "x-goog-api-key": config.geminiApiKey,
-            },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: systemInstruction }] },
-              contents: [{ role: "user", parts: [{ text: prompt }] }],
-              generationConfig: {
-                maxOutputTokens: 1800,
-                thinkingConfig: { thinkingLevel: "low" },
-              },
-            }),
-            signal: AbortSignal.timeout(9500),
-          },
-        );
-
-        const raw = await response.text();
-        let data: GeminiGenerateContentResponse;
-        try {
-          data = JSON.parse(raw) as GeminiGenerateContentResponse;
-        } catch {
-          throw new Error("GEMINI_INVALID_RESPONSE");
-        }
-
-        if (!response.ok) {
-          lastError = geminiHttpError(response.status, String(data.error?.message ?? ""));
-          if (response.status === 401 || response.status === 403) throw lastError;
-          const retryable = [429, 500, 502, 503, 504].includes(response.status);
-          if (retryable && attempt === 0) {
-            await wait(600 + Math.floor(Math.random() * 400));
-            continue;
-          }
-          break;
-        }
-
-        const answer = clean(extractGeminiText(data), 3500);
-        if (answer) return answer;
-
-        const reason = data.promptFeedback?.blockReason
-          || data.candidates?.[0]?.finishReason
-          || "no text candidate";
-        lastError = new Error("GEMINI_EMPTY_MODEL_OUTPUT: " + String(reason).slice(0, 100));
-        break;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (message === "GEMINI_API_KEY_REJECTED") throw error;
-        lastError = error instanceof Error ? error : new Error(message);
-        const retryable = /timeout|timed out|abort|ECONNRESET|fetch failed|network|GEMINI_UNAVAILABLE|GEMINI_RATE_LIMIT/i.test(message);
-        if (retryable && attempt === 0) {
-          await wait(600 + Math.floor(Math.random() * 400));
-          continue;
-        }
-        break;
-      }
-    }
-  }
-
-  throw lastError;
+  return generateGeminiText({
+    apiKey: config.geminiApiKey,
+    preferredModel: config.geminiModel,
+    prompt,
+    systemInstruction,
+    maxOutputTokens: 1800,
+    timeoutMs: 6500,
+  });
 }
 
 async function answerCustomerQuestion(
