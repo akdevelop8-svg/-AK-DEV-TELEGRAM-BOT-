@@ -5,6 +5,7 @@ export type GeminiTextOptions = {
   systemInstruction: string;
   maxOutputTokens?: number;
   timeoutMs?: number;
+  tools?: Array<Record<string, unknown>>;
 };
 
 type GenerateContentResponse = {
@@ -70,6 +71,7 @@ export async function generateGeminiText(options: GeminiTextOptions): Promise<st
               systemInstruction: { parts: [{ text: options.systemInstruction }] },
               contents: [{ role: "user", parts: [{ text: options.prompt }] }],
               generationConfig: { maxOutputTokens: options.maxOutputTokens ?? 1800 },
+              ...(options.tools?.length ? { tools: options.tools } : {}),
             }),
             signal: AbortSignal.timeout(timeoutMs),
           },
