@@ -211,6 +211,8 @@ export interface GeneratedChannelPost {
   topic: string;
   image?: Buffer;
   imageMimeType?: string;
+  promotional?: boolean;
+  codePost?: boolean;
 }
 
 async function generateChannelPostText(prompt: string, systemInstruction: string): Promise<string> {
@@ -224,6 +226,33 @@ async function generateChannelPostText(prompt: string, systemInstruction: string
   });
 }
 
+function escapeTelegramHtml(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function formatTelegramPost(value: string): string {
+  const chunks: string[] = [];
+  const fence = /```(?:[a-zA-Z0-9_+-]+)?\s*([\s\S]*?)```/g;
+  let cursor = 0;
+  for (const match of value.matchAll(fence)) {
+    const index = match.index ?? 0;
+    if (index > cursor) chunks.push(escapeTelegramHtml(value.slice(cursor, index)));
+    chunks.push("<pre><code>" + escapeTelegramHtml(match[1].trim()) + "</code></pre>");
+    cursor = index + match[0].length;
+  }
+  if (cursor < value.length) chunks.push(escapeTelegramHtml(value.slice(cursor)));
+  return chunks.join("").trim();
+}
+
+async function fetchOfficialLogo(): Promise<{ image: Buffer; mimeType: string }> {
+  const logoUrl = config.botLogoUrl || "https://ak-dev-telegram-bot.vercel.app/ak-develop-logo.png";
+  const response = await fetch(logoUrl, { signal: AbortSignal.timeout(5000) });
+  if (!response.ok) throw new Error("Official logo request returned HTTP " + response.status);
+  const image = Buffer.from(await response.arrayBuffer());
+  if (!image.length || image.length > 10 * 1024 * 1024) throw new Error("Official logo is empty or exceeds Telegram's photo size limit.");
+  return { image, mimeType: response.headers.get("content-type") || "image/png" };
+}
+
 export async function generateChannelPost(postsCount: number, lastTopic: string | null): Promise<GeneratedChannelPost> {
   const promotional = postsCount % 4 === 3;
   const systemInstruction = [
@@ -232,31 +261,42 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     "Use a confident, helpful technology brand voice with tasteful emojis, short paragraphs and clear headings.",
     "Keep the post under 900 characters so it fits a Telegram photo caption.",
     "Never invent client names, testimonials, results, prices, statistics, dates, breaking news or unsupported facts.",
-    "For coding posts, include only short, syntactically correct snippets and explain what the code does.",
+    "For coding posts, include a short, syntactically correct code example inside triple-backtick fenced code, with a language label, then explain it briefly.",
     "Do not add fake citations or claim that code was tested unless it actually was.",
     promotional
       ? "This is a promotional post. Naturally showcase AK DEVELOP's website development and Telegram bot development services. Invite readers to contact @ak_develop2 for a project quote. Do not invent prices or guarantees."
-      : "This is an educational post. Teach one useful evergreen topic about technology, coding, software engineering, web development, Telegram bots or practical AI. Include one actionable tip.",
+      : "This is an educational technology post. Teach one useful topic about current technology, phones, computers, software, coding, web development, Telegram bots or practical AI. For device or product topics, name the exact subject clearly and describe it accurately.",
   ].join(" ");
   const prompt = [
-    promotional ? "Create an engaging AK DEVELOP promotional channel post in English." : "Create a useful AK DEVELOP technology or coding knowledge post in English.",
+    promotional ? "Create an engaging AK DEVELOP promotional channel post in English." : "Create a useful, engaging technology or coding knowledge post in English.",
     lastTopic ? `Avoid repeating this recent topic: ${lastTopic}.` : "Choose a clear, useful topic.",
-    "Return only the final post. Do not add writing notes or explain your process.",
+    "If teaching code, include one short fenced code block. Return only the final post.",
   ].join("\n");
-  const text = await generateChannelPostText(prompt, systemInstruction);
-  const topic = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.replace(/^[:#*🎯📌✨🚀💡🧠🛠️📣\s]+/, "").slice(0, 180) || "AK DEVELOP technology post";
+  const text = (await generateChannelPostText(prompt, systemInstruction)).slice(0, 900);
+  const topic = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.replace(/^[:#*`🎯📌✨🚀💡🧠🛠️📣\s]+/, "").slice(0, 180) || "AK DEVELOP technology post";
+  const codePost = /```[\s\S]*?```/.test(text);
+
+  // Promotional posts always use the real, official brand asset—not an AI-recreated logo.
+  if (promotional) {
+    try {
+      const logo = await fetchOfficialLogo();
+      return { text, topic, image: logo.image, imageMimeType: logo.mimeType, promotional: true, codePost: false };
+    } catch (error) {
+      console.error("Official AK DEVELOP logo could not be loaded; publishing promotion as text:", safeErrorText(error));
+      return { text, topic, promotional: true, codePost: false };
+    }
+  }
+
+  // Keep code samples clean and readable in Telegram's native monospace code block.
+  if (codePost) return { text, topic, codePost: true };
 
   let image: Buffer | undefined;
   let imageMimeType: string | undefined;
   const imagePrompt = [
-    "Create one premium 16:9 landscape social-media artwork for AK DEVELOP, a modern web development and Telegram automation studio.",
-    `Visual topic: ${topic}.`,
-    promotional
-      ? "Showcase a modern website and a Telegram business bot as elegant visual concepts."
-      : "Create a clear visual metaphor that makes the technology or coding topic easy to understand.",
-    "Use a refined red, cobalt blue, emerald green and white palette with polished lighting, clean composition and subtle technology details.",
-    "Professional, modern, high-quality, visually striking. Make it suitable for a Telegram channel post.",
-    "Do not include any text, letters, numbers, fake interface copy, logos or watermarks.",
+    "Create a premium 16:9 landscape editorial photograph or realistic technology illustration for a technology education Telegram post.",
+    `Exact subject: ${topic}.`,
+    "Make the main subject visually recognizable and directly relevant to the topic. If it is about a smartphone, show a realistic modern smartphone; if about a laptop, show a laptop; if about a technology concept, show a clear visual explanation.",
+    "Professional editorial photography, clean composition, accurate-looking hardware, natural lighting, no text, no letters, no numbers, no logos and no watermark.",
   ].join(" ");
   try {
     const imageResponse = await fetch(
@@ -284,29 +324,29 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     if (!base64) throw new Error("Image model returned no image data.");
     image = Buffer.from(base64, "base64");
     imageMimeType = imagePart?.inlineData?.mimeType || "image/png";
-    if (!image.length || image.length > 10 * 1024 * 1024) {
-      image = undefined;
-      imageMimeType = undefined;
-      throw new Error("Generated image was empty or exceeded Telegram's photo size limit.");
-    }
+    if (!image.length || image.length > 10 * 1024 * 1024) throw new Error("Generated image was empty or exceeded Telegram's photo size limit.");
   } catch (error) {
     console.error("AI channel image generation failed; publishing the text post instead:", safeErrorText(error));
   }
 
-  return { text: text.slice(0, 900), topic, image, imageMimeType };
+  return { text, topic, image, imageMimeType, promotional: false, codePost: false };
 }
 
 export async function sendGeneratedChannelPost(chatId: number, post: GeneratedChannelPost): Promise<void> {
+  const formatted = formatTelegramPost(post.text);
   if (post.image) {
     try {
       const filename = post.imageMimeType?.includes("jpeg") ? "ak-develop-channel.jpg" : "ak-develop-channel.png";
-      await bot.api.sendPhoto(chatId, new InputFile(post.image, filename), { caption: post.text.slice(0, 1000) });
+      await bot.api.sendPhoto(chatId, new InputFile(post.image, filename), {
+        caption: formatted.slice(0, 1000),
+        parse_mode: "HTML",
+      });
       return;
     } catch (error) {
-      console.error("Telegram photo publishing failed; falling back to text:", safeErrorText(error));
+      console.error("Telegram photo publishing failed; falling back to formatted text:", safeErrorText(error));
     }
   }
-  await bot.api.sendMessage(chatId, post.text.slice(0, 3900));
+  await bot.api.sendMessage(chatId, formatted.slice(0, 3900), { parse_mode: "HTML" });
 }
 
 async function replyHome(ctx: any, language: Language): Promise<void> {
