@@ -112,6 +112,7 @@ async function onIncomingMessage(event) {
     const key = chatId + ":" + String(msg.id);
     if (state.processed[key]) return;
     state.processed[key] = Date.now();
+    if (Object.keys(state.processed).length > 2000) state.processed = Object.fromEntries(Object.entries(state.processed).sort((a, b) => a[1] - b[1]).slice(-1000));
     const last = lastReplyAt.get(chatId) || 0;
     if (Date.now() - last < 20000) return;
     lastReplyAt.set(chatId, Date.now());
@@ -124,7 +125,7 @@ async function onIncomingMessage(event) {
       chat.firstDisclosureSent = true;
     } else {
       const id = crypto.randomUUID();
-      state.drafts[id] = { id, chatId, messageId: msg.id, text: finalText, createdAt: Date.now(), status: "pending" };
+      state.drafts[id] = { id, chatId, username: chat.username || null, messageId: msg.id, text: finalText, createdAt: Date.now(), status: "pending" };
     }
     await saveState();
   } catch (error) {
@@ -232,7 +233,7 @@ app.post("/drafts/:id/send", async (req, reply) => {
   if (!telegram) return reply.code(503).send({ error: "Telegram is not connected" });
   const draft = state.drafts[req.params.id];
   if (!draft || draft.status !== "pending") return reply.code(404).send({ error: "Pending draft not found" });
-  await telegram.sendMessage(BigInt(draft.chatId), { message: draft.text, replyTo: draft.messageId });
+  await telegram.sendMessage(draft.username || draft.chatId, { message: draft.text, replyTo: draft.messageId });
   draft.status = "sent";
   const chat = state.chats[draft.chatId];
   if (chat) chat.firstDisclosureSent = true;
