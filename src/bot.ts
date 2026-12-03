@@ -215,7 +215,7 @@ export interface GeneratedChannelPost {
   codePost?: boolean;
 }
 
-async function generateChannelPostText(prompt: string, systemInstruction: string): Promise<string> {
+async function generateChannelPostText(prompt: string, systemInstruction: string, useSearchGrounding = false): Promise<string> {
   return generateGeminiText({
     apiKey: config.geminiApiKey,
     preferredModel: config.geminiModel,
@@ -223,6 +223,7 @@ async function generateChannelPostText(prompt: string, systemInstruction: string
     systemInstruction,
     maxOutputTokens: 700,
     timeoutMs: 6500,
+    ...(useSearchGrounding ? { tools: [{ google_search: {} }] } : {}),
   });
 }
 
@@ -269,7 +270,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     promotional
       ? "POST CATEGORY: AK DEVELOP PROMOTION. Naturally showcase AK DEVELOP's website development and Telegram bot development services. Invite readers to contact @ak_develop2 for a project quote. Do not invent prices or guarantees."
       : technologyNews
-        ? "POST CATEGORY: TECHNOLOGY NEWS. Write a concise news-style update about a genuine recent development in technology, smartphones, computers, AI or software. Prefer verifiable named announcements and dates. Never fabricate breaking news, product launches, statistics or sources; if no specific recent event can be stated reliably, clearly frame it as a broader industry update rather than fake breaking news."
+        ? "POST CATEGORY: TECHNOLOGY NEWS. Use Google Search grounding to find a genuine recent development in technology, smartphones, computers, AI or software. Report the actual event with its publisher/source name and source URL when available. Prefer verifiable named announcements and dates. Never fabricate breaking news, product launches, statistics or sources; if search finds no suitable recent event, say so and write a clearly labelled broader industry update instead of fake breaking news."
         : "POST CATEGORY: CODING. Teach one practical programming concept with a short, syntactically correct fenced code example, a language label and a clear explanation. Do not write a promotion or general technology news.",
   ].join(" ");
   const prompt = [
@@ -280,7 +281,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     codePostSlot ? "Include one short fenced code block with a language label. Return only the final post."
       : "Do not include code snippets in this post. Return only the final post.",
   ].join("\n");
-  const text = (await generateChannelPostText(prompt, systemInstruction)).slice(0, 900);
+  const text = (await generateChannelPostText(prompt, systemInstruction, technologyNews)).slice(0, 900);
   const topic = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.replace(/^[:#*`🎯📌✨🚀💡🧠🛠️📣\s]+/, "").slice(0, 180) || "AK DEVELOP technology post";
   const codePost = /```[\s\S]*?```/.test(text);
 
@@ -853,7 +854,7 @@ bot.callbackQuery("admin:channels", async (ctx) => {
     }
     rows.push([{ text: "⬅ Admin panel", callback_data: "admin:panel" }]);
     const note = channels.length
-      ? "The bot publishes one AI-written post per day to active channels only."
+      ? "The bot publishes 6 AI-written posts per day to active channels: 2 AK DEVELOP promotions, 2 technology news updates and 2 coding tutorials."
       : "No channels are registered. Add your channel after giving the bot administrator permission to Post Messages.";
     await ctx.reply(`📣 CHANNEL PUBLISHING\n\n${note}`, { reply_markup: { inline_keyboard: rows } as any });
   } catch (error) {
@@ -1058,7 +1059,7 @@ bot.on("message:text", async (ctx) => {
       }
       await addBotChannel(channel.id, channel.title, "username" in channel ? channel.username ?? null : null);
       await clearSession(ctx.from!.id);
-      return ctx.reply(`✅ ${safeText(channel.title)} is authorized. The bot can now publish one AI-created post per day. Use the Channel publishing panel to pause, remove or publish now.`);
+      return ctx.reply(`✅ ${safeText(channel.title)} is authorized. The bot can now publish 6 AI-created posts per day: 2 AK DEVELOP promotions, 2 technology news updates and 2 coding tutorials. Use the Channel publishing panel to pause, remove or publish now.`);
     } catch (error) {
       console.error("Channel registration failed:", safeErrorText(error));
       return ctx.reply("⚠️ Could not register that channel. Check its username and make sure the bot has Post Messages permission.");
