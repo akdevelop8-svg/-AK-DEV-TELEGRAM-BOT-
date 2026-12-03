@@ -421,11 +421,12 @@ export function registerAgencyFeatures(bot: any): void {
         await ctx.replyWithChatAction("typing").catch(() => undefined);
         try {
           const answer = await answerCustomerQuestion(text, language, previousHistory);
-          const nextHistory: AssistantHistoryItem[] = [
+          const nextHistoryItems: AssistantHistoryItem[] = [
             ...previousHistory,
             { role: "customer", text: text.slice(0, 1600) },
             { role: "assistant", text: answer.slice(0, 1600) },
-          ].slice(-8);
+          ];
+          const nextHistory = nextHistoryItems.slice(-8);
           await setSession(user.id, "agency_assistant", { history: nextHistory });
           await ctx.reply(answer);
         } catch (error) {
@@ -560,8 +561,8 @@ export function registerAgencyFeatures(bot: any): void {
     if (!databaseReady()) return ctx.reply("AI chat is temporarily unavailable.");
     await setSession(ctx.from.id, "agency_assistant", {});
     await ctx.reply(language === "am"
-      ? "🤖 AK DEVELOP AI Assistant\n\nስለ ድረ-ገጽ፣ Telegram Bot፣ Dashboard፣ Automation ወይም ፕሮጀክትዎ ጥያቄ ይጠይቁ። ትክክለኛ የዋጋ ጥቅስ ለማግኘት ORDER ይጠቀሙ።\n\nውይይቱን ለመቋረጥ /cancel ይጻፉ።"
-      : "🤖 AK DEVELOP AI ASSISTANT\n\nAsk about websites, Telegram bots, dashboards, automation, integrations or planning your project. Use ORDER for an official custom quote.\n\nType /cancel to end this assistant session.");
+      ? "🤖 AK DEVELOP AI Assistant\n\nማንኛውንም ጥያቄ ይጠይቁ — ቴክኖሎጂ፣ ፕሮግራሚንግ፣ ትምህርት፣ የንግድ ሀሳቦች፣ ጽሑፍ ማዘጋጀት፣ ችግር መፍታት ወይም የፕሮጀክት እቅድ። በደረጃና በምሳሌ አብራራለሁ። ለAK DEVELOP የፕሮጀክት ዋጋ ጥቅስ ORDER ይጠቀሙ።\n\nውይይቱን ለመቋረጥ /cancel ይጻፉ።"
+      : "🤖 AK DEVELOP AI ASSISTANT\n\nAsk me anything — technology, programming, learning, business ideas, writing, troubleshooting, or planning a project. I can explain topics step by step and use examples. For an official AK DEVELOP project quote, use ORDER.\n\nType /cancel to end this assistant session.");
   });
   bot.callbackQuery("menu:referrals", async (ctx: any) => {
     await ctx.answerCallbackQuery();
