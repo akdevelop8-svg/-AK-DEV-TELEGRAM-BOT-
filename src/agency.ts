@@ -150,24 +150,111 @@ async function showReferralDashboard(ctx: any, bot: any): Promise<void> {
 
 type AssistantHistoryItem = { role: "customer" | "assistant"; text: string };
 
-function extractGeminiText(data: {
-  output_text?: string;
-  status?: string;
-  steps?: Array<{
-    type?: string;
-    content?: Array<{ type?: string; text?: string }>;
+type GeminiGenerateContentResponse = {
+  candidates?: Array<{
+    content?: { parts?: Array<{ text?: string }> };
+    finishReason?: string;
   }>;
-}): string {
-  if (typeof data.output_text === "string" && data.output_text.trim()) {
-    return data.output_text.trim();
+  promptFeedback?: { blockReason?: string };
+  error?: { message?: string; status?: string; code?: number };
+};
+
+function extractGeminiText(data: GeminiGenerateContentResponse): string {
+  return (data.candidates ?? [])
+    .flatMap((candidate) => candidate.content?.parts ?? [])
+    .map((part) => typeof part.text === "string" ? part.text.trim() : "")
+    .filter(Boolean)
+    .join("\n\n")
+    .trim();
+}
+
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+function geminiHttpError(status: number, detail: string): Error {
+  const safeDetail = detail.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]").slice(0, 220);
+  if (status === 401 || status === 403) return new Error("GEMINI_API_KEY_REJECTED");
+  if (status === 429) return new Error("GEMINI_RATE_LIMIT: " + safeDetail);
+  if (status === 400 || status === 404) return new Error("GEMINI_MODEL_OR_REQUEST_ERROR: " + safeDetail);
+  if (status >= 500) return new Error("GEMINI_UNAVAILABLE: HTTP " + status + (safeDetail ? " " + safeDetail : ""));
+  return new Error("GEMINI_HTTP_" + status + (safeDetail ? ": " + safeDetail : ""));
+}
+
+async function generateGeminiAnswer(
+  prompt: string,
+  systemInstruction: string,
+): Promise<string> {
+  // Use the standard GenerateContent endpoint for the customer assistant.
+  // Retry transient failures, then fall back to the lightweight stable model.
+  const models = [...new Set([config.geminiModel, "gemini-3.5-flash-lite"])];
+  let lastError: Error = new Error("GEMINI_UNAVAILABLE");
+
+  for (const model of models) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": config.geminiApiKey,
+            },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemInstruction }] },
+              contents: [{ role: "user", parts: [{ text: prompt }] }],
+              generationConfig: {
+                maxOutputTokens: 1800,
+                thinkingConfig: { thinkingLevel: "low" },
+              },
+            }),
+            signal: AbortSignal.timeout(9500),
+          },
+        );
+
+        const raw = await response.text();
+        let data: GeminiGenerateContentResponse;
+        try {
+          data = JSON.parse(raw) as GeminiGenerateContentResponse;
+        } catch {
+          throw new Error("GEMINI_INVALID_RESPONSE");
+        }
+
+        if (!response.ok) {
+          lastError = geminiHttpError(response.status, String(data.error?.message ?? ""));
+          if (response.status === 401 || response.status === 403) throw lastError;
+          const retryable = [429, 500, 502, 503, 504].includes(response.status);
+          if (retryable && attempt === 0) {
+            await wait(600 + Math.floor(Math.random() * 400));
+            continue;
+          }
+          break;
+        }
+
+        const answer = clean(extractGeminiText(data), 3500);
+        if (answer) return answer;
+
+        const reason = data.promptFeedback?.blockReason
+          || data.candidates?.[0]?.finishReason
+          || "no text candidate";
+        lastError = new Error("GEMINI_EMPTY_MODEL_OUTPUT: " + String(reason).slice(0, 100));
+        break;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (message === "GEMINI_API_KEY_REJECTED") throw error;
+        lastError = error instanceof Error ? error : new Error(message);
+        const retryable = /timeout|timed out|abort|ECONNRESET|fetch failed|network|GEMINI_UNAVAILABLE|GEMINI_RATE_LIMIT/i.test(message);
+        if (retryable && attempt === 0) {
+          await wait(600 + Math.floor(Math.random() * 400));
+          continue;
+        }
+        break;
+      }
+    }
   }
-  const outputs = (data.steps ?? [])
-    .filter((step) => step.type === "model_output")
-    .flatMap((step) => step.content ?? [])
-    .filter((part) => part.type === "text" && typeof part.text === "string")
-    .map((part) => part.text!.trim())
-    .filter(Boolean);
-  return outputs.join("\n\n").trim();
+
+  throw lastError;
 }
 
 async function answerCustomerQuestion(
@@ -208,51 +295,7 @@ async function answerCustomerQuestion(
     "Please answer the latest customer message directly and use the earlier conversation only as context.",
   ].filter(Boolean).join("\n\n");
 
-  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": config.geminiApiKey,
-      "Api-Revision": "2026-05-20",
-    },
-    body: JSON.stringify({
-      model: config.geminiModel,
-      input: conversationInput,
-      system_instruction: systemInstruction,
-      store: false,
-    }),
-    signal: AbortSignal.timeout(25000),
-  });
-
-  const raw = await response.text();
-  let data: {
-    output_text?: string;
-    status?: string;
-    steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
-    error?: { message?: string; code?: string };
-  };
-  try {
-    data = JSON.parse(raw) as typeof data;
-  } catch {
-    throw new Error("GEMINI_INVALID_RESPONSE");
-  }
-
-  if (!response.ok) {
-    if (response.status === 401 || response.status === 403) throw new Error("GEMINI_API_KEY_REJECTED");
-    if (response.status === 429) throw new Error("GEMINI_RATE_LIMIT");
-    if (response.status === 400 || response.status === 404) {
-      throw new Error("GEMINI_MODEL_OR_REQUEST_ERROR: " + String(data.error?.message ?? "").slice(0, 240));
-    }
-    throw new Error("GEMINI_HTTP_" + response.status);
-  }
-
-  if (data.status && data.status !== "completed") {
-    throw new Error("GEMINI_STATUS_" + data.status.toUpperCase());
-  }
-
-  const answer = clean(extractGeminiText(data), 3500);
-  if (!answer) throw new Error("GEMINI_EMPTY_MODEL_OUTPUT");
-  return answer;
+  return generateGeminiAnswer(conversationInput, systemInstruction);
 }
 
 function assistantFailureMessage(error: unknown, language: "am" | "en"): string {
@@ -272,9 +315,24 @@ function assistantFailureMessage(error: unknown, language: "am" | "en"): string 
       ? "ይቅርታ፣ የAI Model ቅንብር ላይ ችግር ተፈጥሯል። Admin በVercel GEMINI_MODEL ቅንብርን እንዲፈትሽ ያስፈልጋል።"
       : "Sorry, the AI model configuration needs attention. The admin should check GEMINI_MODEL in Vercel.";
   }
+  if (message.startsWith("GEMINI_UNAVAILABLE") || message.startsWith("GEMINI_TIMEOUT") || message.startsWith("GEMINI_NETWORK")) {
+    return language === "am"
+      ? "የGoogle AI አገልጋይ ለጊዜው መልስ አልሰጠም። ስርዓቱ ዋናውን model እና አማራጩን model እንደገና ሞክሯል። ጥያቄዎ ተቀምጧል፤ እባክዎ እንደገና ይላኩት።"
+      : "Google AI is temporarily unavailable. The assistant retried the primary model and its fallback. Your question has been saved; please try again shortly.";
+  }
+  if (message.startsWith("GEMINI_HTTP_")) {
+    return language === "am"
+      ? "የAI አገልግሎቱ ጊዜያዊ የHTTP ስህተት መልሷል። ጥያቄዎ ተቀምጧል፤ እባክዎ ቆይተው ይሞክሩ።"
+      : "The AI service returned a temporary HTTP error. Your question has been saved; please try again shortly.";
+  }
+  if (message.startsWith("GEMINI_EMPTY_MODEL_OUTPUT")) {
+    return language === "am"
+      ? "የAI model ባዶ መልስ መልሷል። አማራጭ model እንዲጠቀም ተሞክሯል፤ እባክዎ ጥያቄዎን እንደገና ይላኩ።"
+      : "The AI model returned an empty answer after fallback. Please send your question again.";
+  }
   return language === "am"
-    ? "ይቅርታ፣ የAI አገልግሎቱ በጊዜያዊ የግንኙነት ችግር ምክንያት መልስ ማዘጋጀት አልቻለም። ጥያቄዎን አልጠፋንም፤ እባክዎ እንደገና ይላኩት።"
-    : "Sorry, the AI service had a temporary connection problem. Your question was not lost; please send it again in a moment.";
+    ? "ይቅርታ፣ AI መልስ ሲያዘጋጅ ችግር ተፈጥሯል። ጥያቄዎ ተቀምጧል፤ እባክዎ እንደገና ይሞክሩ።"
+    : "Sorry, the assistant could not complete that reply. Your question has been saved; please try again shortly.";
 }
 
 async function showAdminDashboard(ctx: any): Promise<void> {
@@ -431,6 +489,16 @@ export function registerAgencyFeatures(bot: any): void {
           await ctx.reply(answer);
         } catch (error) {
           console.error("Customer AI assistant failed:", safeErrorText(error));
+          // Preserve the last customer question even when Google AI is unavailable.
+          const lastEntry = previousHistory[previousHistory.length - 1];
+          const failedHistory = lastEntry?.role === "customer" && lastEntry.text === text
+            ? previousHistory
+            : [...previousHistory, { role: "customer" as const, text: text.slice(0, 1600) }];
+          try {
+            await setSession(user.id, "agency_assistant", { history: failedHistory.slice(-8) });
+          } catch (historyError) {
+            console.error("Could not preserve failed AI question:", safeErrorText(historyError));
+          }
           await ctx.reply(assistantFailureMessage(error, language));
         }
         return;
