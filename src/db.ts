@@ -393,22 +393,31 @@ export async function removeBotChannel(chatId: number): Promise<void> {
   if (error) throw error;
 }
 
-export async function markBotChannelPublished(chatId: number, topic: string): Promise<void> {
+export async function markBotChannelPublished(
+  chatId: number,
+  topic: string,
+  source: "manual" | "scheduled" = "scheduled",
+): Promise<void> {
   const current = await getBotChannel(chatId);
   if (!current) throw new Error("Channel is no longer registered.");
   const now = new Date();
-  // The Vercel Hobby cron runs at 09:00 UTC. Set the next due time just before
-  // that daily run so a post sent a few seconds after 09:00 is not skipped for a day.
-  const nextPostAt = new Date(now);
-  nextPostAt.setUTCDate(nextPostAt.getUTCDate() + 1);
-  nextPostAt.setUTCHours(8, 55, 0, 0);
-  const { error } = await db().from("bot_channels").update({
+  const updates: Record<string, unknown> = {
     posts_count: (current.posts_count ?? 0) + 1,
     last_topic: topic.slice(0, 180),
     last_published_at: now.toISOString(),
-    next_post_at: nextPostAt.toISOString(),
     updated_at: now.toISOString(),
-  }).eq("chat_id", chatId);
+  };
+
+  // Manual publishing must not move the independent daily automation schedule.
+  // Only a successful scheduled post advances next_post_at to tomorrow's run.
+  if (source === "scheduled") {
+    const nextPostAt = new Date(now);
+    nextPostAt.setUTCDate(nextPostAt.getUTCDate() + 1);
+    nextPostAt.setUTCHours(8, 55, 0, 0);
+    updates.next_post_at = nextPostAt.toISOString();
+  }
+
+  const { error } = await db().from("bot_channels").update(updates).eq("chat_id", chatId);
   if (error) throw error;
 }
 
