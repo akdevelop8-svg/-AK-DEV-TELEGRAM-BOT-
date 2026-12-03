@@ -254,7 +254,10 @@ async function fetchOfficialLogo(): Promise<{ image: Buffer; mimeType: string }>
 }
 
 export async function generateChannelPost(postsCount: number, lastTopic: string | null): Promise<GeneratedChannelPost> {
-  const promotional = postsCount % 4 === 3;
+  const postType = postsCount % 3; // 0 = promotion, 1 = technology news, 2 = code
+  const promotional = postType === 0;
+  const technologyNews = postType === 1;
+  const codePostSlot = postType === 2;
   const systemInstruction = [
     "You are the editorial writer for AK DEVELOP's official Telegram channel.",
     "Write a ready-to-publish Telegram channel post in English only. Never use Amharic or any other language.",
@@ -264,13 +267,18 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     "For coding posts, include a short, syntactically correct code example inside triple-backtick fenced code, with a language label, then explain it briefly.",
     "Do not add fake citations or claim that code was tested unless it actually was.",
     promotional
-      ? "This is a promotional post. Naturally showcase AK DEVELOP's website development and Telegram bot development services. Invite readers to contact @ak_develop2 for a project quote. Do not invent prices or guarantees."
-      : "This is an educational technology post. Teach one useful topic about current technology, phones, computers, software, coding, web development, Telegram bots or practical AI. For device or product topics, name the exact subject clearly and describe it accurately.",
+      ? "POST CATEGORY: AK DEVELOP PROMOTION. Naturally showcase AK DEVELOP's website development and Telegram bot development services. Invite readers to contact @ak_develop2 for a project quote. Do not invent prices or guarantees."
+      : technologyNews
+        ? "POST CATEGORY: TECHNOLOGY NEWS. Write a concise news-style update about a genuine recent development in technology, smartphones, computers, AI or software. Prefer verifiable named announcements and dates. Never fabricate breaking news, product launches, statistics or sources; if no specific recent event can be stated reliably, clearly frame it as a broader industry update rather than fake breaking news."
+        : "POST CATEGORY: CODING. Teach one practical programming concept with a short, syntactically correct fenced code example, a language label and a clear explanation. Do not write a promotion or general technology news.",
   ].join(" ");
   const prompt = [
-    promotional ? "Create an engaging AK DEVELOP promotional channel post in English." : "Create a useful, engaging technology or coding knowledge post in English.",
+    promotional ? "Create an engaging AK DEVELOP promotional channel post in English."
+      : technologyNews ? "Create a technology news channel post in English with a relevant headline and accurate context."
+      : "Create a practical coding tutorial post in English with a short fenced code snippet.",
     lastTopic ? `Avoid repeating this recent topic: ${lastTopic}.` : "Choose a clear, useful topic.",
-    "If teaching code, include one short fenced code block. Return only the final post.",
+    codePostSlot ? "Include one short fenced code block with a language label. Return only the final post."
+      : "Do not include code snippets in this post. Return only the final post.",
   ].join("\n");
   const text = (await generateChannelPostText(prompt, systemInstruction)).slice(0, 900);
   const topic = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.replace(/^[:#*`🎯📌✨🚀💡🧠🛠️📣\s]+/, "").slice(0, 180) || "AK DEVELOP technology post";
