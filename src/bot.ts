@@ -1,6 +1,7 @@
 import { Bot, InputFile, webhookCallback } from "grammy";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
+import { generateGeminiText } from "./gemini.js";
 import {
   changeOrderStatus,
   clearSession,
@@ -212,107 +213,15 @@ export interface GeneratedChannelPost {
   imageMimeType?: string;
 }
 
-type GeminiChannelResponse = {
-  output_text?: string;
-  status?: string;
-  steps?: Array<{
-    type?: string;
-    content?: Array<{ type?: string; text?: string }>;
-  }>;
-  error?: { message?: string };
-};
-
-function extractChannelGeminiText(data: GeminiChannelResponse): string {
-  if (typeof data.output_text === "string" && data.output_text.trim()) {
-    return data.output_text.trim();
-  }
-  return (data.steps ?? [])
-    .filter((step) => step.type === "model_output")
-    .flatMap((step) => step.content ?? [])
-    .filter((part) => part.type === "text" && typeof part.text === "string")
-    .map((part) => part.text!.trim())
-    .filter(Boolean)
-    .join("\n\n")
-    .trim();
-}
-
 async function generateChannelPostText(prompt: string, systemInstruction: string): Promise<string> {
-  if (!config.geminiApiKey) throw new Error("GEMINI_API_KEY_MISSING");
-
-  // Retry transient Google API failures once, then try a stable fallback model.
-  const models = [...new Set([config.geminiModel, "gemini-3.6-flash"])];
-  let lastError: Error = new Error("GEMINI_EMPTY_MODEL_OUTPUT");
-
-  for (const [modelIndex, model] of models.entries()) {
-    const attempts = modelIndex === 0 ? 2 : 1;
-    for (let attempt = 0; attempt < attempts; attempt += 1) {
-      try {
-        const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": config.geminiApiKey,
-            "Api-Revision": "2026-05-20",
-          },
-          body: JSON.stringify({
-            model,
-            input: prompt,
-            system_instruction: systemInstruction,
-            store: false,
-          }),
-          signal: AbortSignal.timeout(8500),
-        });
-
-        const raw = await response.text();
-        let data: GeminiChannelResponse;
-        try {
-          data = JSON.parse(raw) as GeminiChannelResponse;
-        } catch {
-          throw new Error("Gemini returned a non-JSON response.");
-        }
-
-        if (!response.ok) {
-          const detail = String(data.error?.message ?? "").slice(0, 220);
-          if (response.status === 401 || response.status === 403) {
-            throw new Error("GEMINI_API_KEY_REJECTED");
-          }
-          if (response.status === 429) {
-            lastError = new Error("GEMINI_RATE_LIMIT");
-          } else {
-            lastError = new Error(`Gemini HTTP ${response.status}${detail ? ": " + detail : ""}`);
-          }
-          const retryable = [429, 500, 502, 503, 504].includes(response.status);
-          if (retryable && attempt + 1 < attempts) {
-            await new Promise((resolve) => setTimeout(resolve, 650));
-            continue;
-          }
-          break;
-        }
-
-        if (data.status && data.status !== "completed") {
-          lastError = new Error("Gemini interaction status: " + data.status);
-          break;
-        }
-
-        const text = extractChannelGeminiText(data);
-        if (text) return text;
-        lastError = new Error("Gemini returned no text in output_text or steps[].content[].text.");
-        break;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (message === "GEMINI_API_KEY_REJECTED") throw error;
-        lastError = error instanceof Error ? error : new Error(message);
-        if (attempt + 1 < attempts) {
-          await new Promise((resolve) => setTimeout(resolve, 650));
-          continue;
-        }
-        break;
-      }
-    }
-    if (lastError.message === "GEMINI_API_KEY_REJECTED") throw lastError;
-  }
-
-  throw lastError;
+  return generateGeminiText({
+    apiKey: config.geminiApiKey,
+    preferredModel: config.geminiModel,
+    prompt,
+    systemInstruction,
+    maxOutputTokens: 700,
+    timeoutMs: 6500,
+  });
 }
 
 export async function generateChannelPost(postsCount: number, lastTopic: string | null): Promise<GeneratedChannelPost> {
