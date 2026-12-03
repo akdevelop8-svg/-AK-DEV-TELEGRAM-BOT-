@@ -1,0 +1,245 @@
+import Fastify from "fastify";
+import { TelegramClient } from "telegram";
+import { StringSession } from "telegram/sessions/index.js";
+import { NewMessage } from "telegram/events/index.js";
+import { GoogleGenerativeAI } from "@google/generative-ai";
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+
+const PORT = Number(process.env.PORT || 3000);
+const DATA_DIR = process.env.DATA_DIR || "/data";
+const STATE_FILE = path.join(DATA_DIR, "state.json");
+const SESSION_FILE = path.join(DATA_DIR, "telegram-session.enc");
+const API_ID = Number(process.env.TELEGRAM_API_ID || 0);
+const API_HASH = process.env.TELEGRAM_API_HASH || "";
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "";
+const ENCRYPTION_KEY = process.env.SESSION_ENCRYPTION_KEY || "";
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
+const genAI = GEMINI_API_KEY ? new GoogleGenerativeAI(GEMINI_API_KEY) : null;
+
+const app = Fastify({ logger: { redact: ["req.headers.x-admin-token", "req.body.password", "req.body.code"] } });
+let state = { paused: true, chats: {}, drafts: {}, processed: {}, firstDisclosureSent: {} };
+let telegram = null;
+let pendingLogin = null;
+const lastReplyAt = new Map();
+
+function requireEnv() {
+  const missing = [];
+  if (!API_ID || !API_HASH) missing.push("TELEGRAM_API_ID / TELEGRAM_API_HASH");
+  if (!ADMIN_TOKEN || ADMIN_TOKEN.length < 32) missing.push("ADMIN_TOKEN (at least 32 characters)");
+  if (!/^[a-f0-9]{64}$/i.test(ENCRYPTION_KEY)) missing.push("SESSION_ENCRYPTION_KEY (64 hex characters)");
+  if (!GEMINI_API_KEY) missing.push("GEMINI_API_KEY");
+  return missing;
+}
+function auth(req, reply) {
+  const supplied = String(req.headers["x-admin-token"] || "");
+  const a = Buffer.from(supplied);
+  const b = Buffer.from(ADMIN_TOKEN);
+  if (!ADMIN_TOKEN || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    reply.code(401).send({ error: "Unauthorized" });
+    return false;
+  }
+  return true;
+}
+async function saveState() {
+  await fs.mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
+  const tmp = STATE_FILE + ".tmp";
+  await fs.writeFile(tmp, JSON.stringify(state, null, 2), { mode: 0o600 });
+  await fs.rename(tmp, STATE_FILE);
+}
+async function loadState() {
+  await fs.mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
+  try { state = { ...state, ...JSON.parse(await fs.readFile(STATE_FILE, "utf8")) }; }
+  catch (e) { if (e.code !== "ENOENT") throw e; await saveState(); }
+}
+function encryptSession(session) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", Buffer.from(ENCRYPTION_KEY, "hex"), iv);
+  const ciphertext = Buffer.concat([cipher.update(session, "utf8"), cipher.final()]);
+  return JSON.stringify({ v: 1, iv: iv.toString("base64"), tag: cipher.getAuthTag().toString("base64"), data: ciphertext.toString("base64") });
+}
+function decryptSession(payload) {
+  const saved = JSON.parse(payload);
+  const decipher = crypto.createDecipheriv("aes-256-gcm", Buffer.from(ENCRYPTION_KEY, "hex"), Buffer.from(saved.iv, "base64"));
+  decipher.setAuthTag(Buffer.from(saved.tag, "base64"));
+  return Buffer.concat([decipher.update(Buffer.from(saved.data, "base64")), decipher.final()]).toString("utf8");
+}
+async function saveSession(client) {
+  const encrypted = encryptSession(client.session.save());
+  await fs.writeFile(SESSION_FILE, encrypted, { mode: 0o600 });
+}
+async function startTelegram(sessionString) {
+  const client = new TelegramClient(new StringSession(sessionString), API_ID, API_HASH, {
+    connectionRetries: 5,
+    requestRetries: 3,
+    autoReconnect: true
+  });
+  await client.connect();
+  if (!(await client.checkAuthorization())) throw new Error("Telegram session is not authorized");
+  telegram = client;
+  client.addEventHandler(onIncomingMessage, new NewMessage({}));
+  return client;
+}
+async function askGemini(chatId, incomingText) {
+  const chat = state.chats[chatId];
+  const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+  const history = (chat.history || []).slice(-16).map(x => ({ role: x.role, parts: [{ text: x.text }] }));
+  const corrections = (chat.corrections || []).slice(-8).join("\n");
+  const prompt = [
+    "You draft replies for AK's personal Telegram account. Do not claim to be AK or invent memories, actions, promises, or personal facts.",
+    "Write naturally in the same language as the incoming message. Match casual friend tone or professional tone based only on this chat's context.",
+    "Be concise and helpful. If uncertain about a personal fact or commitment, ask a question or say AK will respond personally.",
+    "This is an assistant replying on AK's behalf. Never conceal that fact.",
+    corrections ? "Owner's corrections/preferences for THIS chat only:\n" + corrections : "",
+    "Recent context from this one allowlisted chat only:",
+    ...history.map(x => (x.role === "user" ? "Contact: " : "Assistant: ") + x.text),
+    "New incoming message: " + incomingText,
+    "Draft only the reply text. Do not include labels."
+  ].filter(Boolean).join("\n\n");
+  const result = await model.generateContent(prompt);
+  return result.response.text().trim().slice(0, 3500);
+}
+async function onIncomingMessage(event) {
+  try {
+    const msg = event.message;
+    if (!msg || msg.out || !event.isPrivate || state.paused) return;
+    const chatId = String(event.chatId);
+    const chat = state.chats[chatId];
+    if (!chat?.enabled) return;
+    const incomingText = String(msg.message || "").trim();
+    if (!incomingText || incomingText.startsWith("/")) return;
+    const key = chatId + ":" + String(msg.id);
+    if (state.processed[key]) return;
+    state.processed[key] = Date.now();
+    const last = lastReplyAt.get(chatId) || 0;
+    if (Date.now() - last < 20000) return;
+    lastReplyAt.set(chatId, Date.now());
+    const draft = await askGemini(chatId, incomingText);
+    const disclosure = chat.firstDisclosureSent ? "" : "Notice: an assistant is replying on AK's behalf.\n\n";
+    const finalText = (disclosure + draft).slice(0, 3900);
+    chat.history = [...(chat.history || []), { role: "user", text: incomingText, at: Date.now() }, { role: "assistant", text: draft, at: Date.now() }].slice(-30);
+    if (chat.autoSend === true) {
+      await telegram.sendMessage(event.chatId, { message: finalText, replyTo: msg.id });
+      chat.firstDisclosureSent = true;
+    } else {
+      const id = crypto.randomUUID();
+      state.drafts[id] = { id, chatId, messageId: msg.id, text: finalText, createdAt: Date.now(), status: "pending" };
+    }
+    await saveState();
+  } catch (error) {
+    app.log.error({ err: error }, "Incoming message processing failed");
+  }
+}
+async function bootSavedSession() {
+  try {
+    const encrypted = await fs.readFile(SESSION_FILE, "utf8");
+    await startTelegram(decryptSession(encrypted));
+    app.log.info("Telegram personal account connected");
+  } catch (e) {
+    if (e.code !== "ENOENT") app.log.error({ err: e }, "Telegram session could not be restored");
+  }
+}
+
+app.get("/health", async () => ({ ok: true, telegramConnected: Boolean(telegram), paused: state.paused }));
+app.get("/status", async (req, reply) => {
+  if (!auth(req, reply)) return;
+  return { telegramConnected: Boolean(telegram), paused: state.paused, allowlistedChats: Object.keys(state.chats).filter(id => state.chats[id].enabled), pendingDrafts: Object.values(state.drafts).filter(x => x.status === "pending").length, missingEnvironment: requireEnv() };
+});
+app.post("/setup/send-code", async (req, reply) => {
+  if (!auth(req, reply)) return;
+  if (requireEnv().length) return reply.code(400).send({ error: "Configure required Railway variables first", missing: requireEnv() });
+  if (pendingLogin) { try { await pendingLogin.client.disconnect(); } catch {} }
+  const phone = String(req.body?.phone || "");
+  if (!/^\+[1-9]\d{7,14}$/.test(phone)) return reply.code(400).send({ error: "Use phone in international format, e.g. +251..." });
+  const client = new TelegramClient(new StringSession(""), API_ID, API_HASH, { connectionRetries: 3 });
+  await client.connect();
+  const sent = await client.sendCode({ apiId: API_ID, apiHash: API_HASH }, phone);
+  pendingLogin = { client, phone, phoneCodeHash: sent.phoneCodeHash, expiresAt: Date.now() + 5 * 60 * 1000 };
+  return { sent: true, message: "Telegram login code sent. Submit it to /setup/verify-code. Never share the code with anyone." };
+});
+app.post("/setup/verify-code", async (req, reply) => {
+  if (!auth(req, reply)) return;
+  if (!pendingLogin || pendingLogin.expiresAt < Date.now()) return reply.code(400).send({ error: "Login attempt expired; request a new code." });
+  const code = String(req.body?.code || "").replace(/\s/g, "");
+  if (!/^\d{4,8}$/.test(code)) return reply.code(400).send({ error: "Invalid code format" });
+  try {
+    await pendingLogin.client.signIn({ phoneNumber: pendingLogin.phone, phoneCode: code, phoneCodeHash: pendingLogin.phoneCodeHash });
+  } catch (e) {
+    if (e.errorMessage === "SESSION_PASSWORD_NEEDED" || e.constructor?.name === "SessionPasswordNeededError") {
+      const password = String(req.body?.twoFactorPassword || "");
+      if (!password) return reply.code(202).send({ twoFactorRequired: true, message: "Submit your Telegram 2FA password in this secure Railway endpoint." });
+      await pendingLogin.client.signInWithPassword({ apiId: API_ID, apiHash: API_HASH, password: async () => password, onError: async () => {} });
+    } else {
+      return reply.code(400).send({ error: "Telegram sign-in failed. Request a new code and retry." });
+    }
+  }
+  const session = pendingLogin.client.session.save();
+  await fs.writeFile(SESSION_FILE, encryptSession(session), { mode: 0o600 });
+  telegram = pendingLogin.client;
+  telegram.addEventHandler(onIncomingMessage, new NewMessage({}));
+  pendingLogin = null;
+  return { connected: true, message: "Telegram account connected. No chats are enabled yet." };
+});
+app.post("/chats/:chatId/allow", async (req, reply) => {
+  if (!auth(req, reply)) return;
+  const chatId = String(req.params.chatId || "");
+  if (!/^-?\d{5,25}$/.test(chatId)) return reply.code(400).send({ error: "Invalid numeric Telegram chat ID" });
+  state.chats[chatId] = { ...(state.chats[chatId] || {}), enabled: true, autoSend: req.body?.autoSend === true, history: state.chats[chatId]?.history || [], corrections: state.chats[chatId]?.corrections || [], firstDisclosureSent: state.chats[chatId]?.firstDisclosureSent || false };
+  await saveState();
+  return { chatId, enabled: true, autoSend: state.chats[chatId].autoSend, message: "Allowlisted. Approval mode remains default unless autoSend=true is explicitly requested." };
+});
+app.post("/chats/:chatId/disable", async (req, reply) => {
+  if (!auth(req, reply)) return;
+  const chat = state.chats[String(req.params.chatId)];
+  if (chat) chat.enabled = false;
+  await saveState();
+  return { disabled: true };
+});
+app.post("/chats/:chatId/correction", async (req, reply) => {
+  if (!auth(req, reply)) return;
+  const chat = state.chats[String(req.params.chatId)];
+  if (!chat?.enabled) return reply.code(404).send({ error: "Chat is not allowlisted" });
+  const correction = String(req.body?.correction || "").trim().slice(0, 1000);
+  if (!correction) return reply.code(400).send({ error: "Correction is required" });
+  chat.corrections = [...(chat.corrections || []), correction].slice(-20);
+  await saveState();
+  return { saved: true };
+});
+app.get("/drafts", async (req, reply) => {
+  if (!auth(req, reply)) return;
+  return Object.values(state.drafts).filter(x => x.status === "pending");
+});
+app.post("/drafts/:id/send", async (req, reply) => {
+  if (!auth(req, reply)) return;
+  if (!telegram) return reply.code(503).send({ error: "Telegram is not connected" });
+  const draft = state.drafts[req.params.id];
+  if (!draft || draft.status !== "pending") return reply.code(404).send({ error: "Pending draft not found" });
+  await telegram.sendMessage(BigInt(draft.chatId), { message: draft.text, replyTo: draft.messageId });
+  draft.status = "sent";
+  const chat = state.chats[draft.chatId];
+  if (chat) chat.firstDisclosureSent = true;
+  await saveState();
+  return { sent: true };
+});
+app.post("/drafts/:id/discard", async (req, reply) => {
+  if (!auth(req, reply)) return;
+  if (state.drafts[req.params.id]) state.drafts[req.params.id].status = "discarded";
+  await saveState();
+  return { discarded: true };
+});
+app.post("/pause", async (req, reply) => { if (!auth(req, reply)) return; state.paused = true; await saveState(); return { paused: true }; });
+app.post("/resume", async (req, reply) => { if (!auth(req, reply)) return; state.paused = false; await saveState(); return { paused: false }; });
+app.delete("/chats/:chatId/memory", async (req, reply) => {
+  if (!auth(req, reply)) return;
+  const chat = state.chats[String(req.params.chatId)];
+  if (chat) { chat.history = []; chat.corrections = []; }
+  await saveState();
+  return { deleted: true };
+});
+
+await loadState();
+await app.listen({ host: "0.0.0.0", port: PORT });
+await bootSavedSession();
+app.log.info({ port: PORT }, "AK personal Telegram assistant API started");
+process.on("SIGTERM", async () => { try { await telegram?.disconnect(); } catch {} await app.close(); process.exit(0); });
