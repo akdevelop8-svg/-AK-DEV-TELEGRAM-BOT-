@@ -162,7 +162,7 @@ registerAgencyFeatures(bot);
 
 function safeErrorText(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
-  return raw.replace(/bot\\d+:[A-Za-z0-9_-]+/g, "bot[REDACTED]").slice(0, 500);
+  return raw.replace(/bot\d+:[A-Za-z0-9_-]+/g, "bot[REDACTED]").slice(0, 500);
 }
 
 const isAdmin = (telegramId: number): boolean => config.adminIds.includes(telegramId);
