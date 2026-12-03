@@ -39,7 +39,7 @@ async function showCustomerOrders(ctx: any): Promise<void> {
         : "📦 You have no orders yet. Start a project with ORDER.",
         { reply_markup: markup([{ text: "🚀 ORDER", callback_data: "menu:order" }]) });
     }
-    const rows = orders.map((order: any) => [{
+    const rows: any[][] = orders.map((order: any) => [{
       text: String(order.service_slug).toUpperCase() + " • " + statusLabel(order.status, language) + " • " + String(order.id).slice(0, 8),
       callback_data: "orders:view:" + order.id,
     }]);
@@ -97,7 +97,7 @@ async function showEstimate(ctx: any): Promise<void> {
     style: item.id === "pro" ? "success" : "primary",
   }]);
   rows.push([{ text: "🤖 Telegram Bot • Custom estimate", callback_data: "estimate:bot", style: "success" }]);
-  rows.push([{ text: "🏠 Main menu", callback_data: "menu:home" }]);
+  rows.push([{ text: "🏠 Main menu", callback_data: "menu:home", style: "primary" }]);
   await ctx.reply(language === "am"
     ? "🧮 የዋጋ ግምት\nየድረ-ገጽ ፓኬጅ ሲመርጡ የታተመውን ቋሚ ዋጋ ያሳያል። የTelegram Bot ዋጋ በባህሪያቱ መሠረት በብጁ ይጠቀሳል።"
     : "🧮 SMART PRICE ESTIMATOR\nChoose a website package to see its published fixed price. Telegram bot projects receive a custom quote based on scope.",
