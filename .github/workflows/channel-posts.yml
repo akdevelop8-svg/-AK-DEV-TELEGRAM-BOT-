@@ -1,0 +1,33 @@
+name: Scheduled AK DEVELOP channel posts
+
+on:
+  schedule:
+    - cron: "0 */4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ak-develop-channel-publishing
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Publish the next scheduled channel post
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::Repository secret CRON_SECRET is not configured."
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error --max-time 55 \
+            --request POST \
+            --header "Authorization: Bearer $CRON_SECRET" \
+            --header "Content-Type: application/json" \
+            --data '{"source":"github-actions"}' \
+            https://ak-dev-telegram-bot.vercel.app/api/cron-channel-posts
