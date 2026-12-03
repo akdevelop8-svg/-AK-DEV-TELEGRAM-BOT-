@@ -302,7 +302,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
   }
 
   // Keep code samples clean and readable in Telegram's native monospace code block.
-  if (codePost) return { text, topic, codePost: true };
+  if (codePostSlot) return { text, topic, codePost: true };
 
   let image: Buffer | undefined;
   let imageMimeType: string | undefined;
