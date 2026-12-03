@@ -23,7 +23,15 @@ export const homeKeyboard = (_language: "am" | "en"): InlineKeyboardMarkup =>
       { text: "🏆 OUR JOB", callback_data: "menu:portfolio", style: "primary" },
       { text: "💎 PRICE", callback_data: "menu:pricing", style: "danger" },
     ],
-    [{ text: "📞 CONTACT", callback_data: "menu:contact", style: "success" }],
+    [
+      { text: "🧮 ESTIMATE", callback_data: "menu:estimate", style: "success" },
+      { text: "📦 MY ORDERS", callback_data: "menu:orders", style: "primary" },
+    ],
+    [
+      { text: "🤖 AI ASSISTANT", callback_data: "menu:assistant", style: "success" },
+      { text: "🎁 REFER & EARN", callback_data: "menu:referrals", style: "primary" },
+    ],
+    [{ text: "📞 CONTACT", callback_data: "menu:contact", style: "danger" }],
   );
 
 export const languageKeyboard = (): InlineKeyboardMarkup => keyboard(

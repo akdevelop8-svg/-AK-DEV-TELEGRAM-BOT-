@@ -12,6 +12,7 @@ import {
   removeBotChannel,
   markBotChannelPublished,
   createOrderRecord,
+  createPendingReferralReward,
   databaseReady,
   ensureCustomer,
   getCustomerLanguage,
@@ -34,6 +35,7 @@ import {
 import { cancelKeyboard, homeKeyboard, keyboard, languageKeyboard, submitOrderKeyboard } from "./keyboards.js";
 import { t, type Language } from "./i18n.js";
 import { formatWebsitePricing, getWebsitePackage, websitePackages } from "./pricing.js";
+import { registerAgencyFeatures } from "./agency.js";
 
 export const bot = new Bot(config.botToken);
 const localLanguages = new Map<number, Language>();
@@ -43,6 +45,7 @@ const localLanguages = new Map<number, Language>();
 const publicCommands = [
   { command: "start", description: "Open the AK DEVELOP menu" },
   { command: "help", description: "How to use this bot" },
+  { command: "orders", description: "Track your project orders" },
 ];
 void Promise.all([
   bot.api.setMyCommands(publicCommands, { scope: { type: "default" } }),
@@ -52,6 +55,16 @@ void Promise.all([
 // Keep private chats tidy. Text replies remove the prior bot response; callback
 // navigation edits the clicked bot message in place whenever Telegram allows it.
 bot.use(async (ctx: any, next: () => Promise<void>) => {
+  if (typeof ctx.answerCallbackQuery === "function") {
+    const originalAnswer = ctx.answerCallbackQuery.bind(ctx);
+    ctx.answerCallbackQuery = async (...args: any[]) => {
+      try { return await originalAnswer(...args); }
+      catch (error) {
+        console.warn("Telegram callback acknowledgement failed; continuing update:", safeErrorText(error));
+        return false;
+      }
+    };
+  }
   const userId = ctx.from?.id;
   const chatId = ctx.chat?.id;
   if (ctx.chat && ctx.chat.type !== "private") return;
@@ -59,15 +72,15 @@ bot.use(async (ctx: any, next: () => Promise<void>) => {
 
   let previousMessageId: number | null = null;
   try { previousMessageId = await getLastBotMessageId(userId); }
-  catch (error) { console.error("Could not read previous bot message:", error); }
+  catch (error) { console.error("Could not read previous bot message:", safeErrorText(error)); }
 
   const isCallback = Boolean(ctx.callbackQuery);
   const callbackMessage = isCallback ? ctx.callbackQuery?.message : null;
   if (previousMessageId && !isCallback) {
     try { await bot.api.deleteMessage(chatId, previousMessageId); }
-    catch (error) { console.warn("Previous bot message was already unavailable:", error); }
+    catch (error) { console.warn("Previous bot message was already unavailable:", safeErrorText(error)); }
     try { await setLastBotMessageId(userId, null); }
-    catch (error) { console.error("Could not clear previous bot message id:", error); }
+    catch (error) { console.error("Could not clear previous bot message id:", safeErrorText(error)); }
     previousMessageId = null;
   }
 
@@ -88,10 +101,10 @@ bot.use(async (ctx: any, next: () => Promise<void>) => {
     if (!sent?.message_id) return sent;
     if (previousMessageId && isCallback && previousMessageId !== sent.message_id) {
       try { await bot.api.deleteMessage(chatId, previousMessageId); }
-      catch (error) { console.warn("Previous bot message could not be deleted:", error); }
+      catch (error) { console.warn("Previous bot message could not be deleted:", safeErrorText(error)); }
     }
     try { await setLastBotMessageId(userId, sent.message_id); }
-    catch (error) { console.error("Could not save latest bot message id:", error); }
+    catch (error) { console.error("Could not save latest bot message id:", safeErrorText(error)); }
     previousMessageId = sent.message_id;
     return sent;
   };
@@ -117,16 +130,16 @@ bot.use(async (ctx: any, next: () => Promise<void>) => {
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (/message is not modified/i.test(message)) edited = true;
-        else console.warn("Could not edit the clicked bot message; sending a replacement:", error);
+        else console.warn("Could not edit the clicked bot message; sending a replacement:", safeErrorText(error));
       }
 
       if (edited) {
         if (previousMessageId && previousMessageId !== callbackMessage.message_id) {
           try { await bot.api.deleteMessage(chatId, previousMessageId); }
-          catch (error) { console.warn("Older bot reply could not be deleted:", error); }
+          catch (error) { console.warn("Older bot reply could not be deleted:", safeErrorText(error)); }
         }
         try { await setLastBotMessageId(userId, callbackMessage.message_id); }
-        catch (error) { console.error("Could not save edited bot message id:", error); }
+        catch (error) { console.error("Could not save edited bot message id:", safeErrorText(error)); }
         previousMessageId = callbackMessage.message_id;
         return callbackMessage;
       }
@@ -144,6 +157,13 @@ bot.use(async (ctx: any, next: () => Promise<void>) => {
   }
   await next();
 });
+
+registerAgencyFeatures(bot);
+
+function safeErrorText(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  return raw.replace(/bot\d+:[A-Za-z0-9_-]+/g, "bot[REDACTED]").slice(0, 500);
+}
 
 const isAdmin = (telegramId: number): boolean => config.adminIds.includes(telegramId);
 const safeText = (value: unknown): string => String(value ?? "").replace(/[<>]/g, "").slice(0, 3500);
@@ -169,7 +189,7 @@ async function languageFor(telegramId: number): Promise<Language> {
       localLanguages.set(telegramId, language);
       return language;
     } catch (error) {
-      console.error("Language lookup failed:", error);
+      console.error("Language lookup failed:", safeErrorText(error));
     }
   }
   return localLanguages.get(telegramId) ?? "en";
@@ -180,7 +200,7 @@ async function touchCustomer(user: { id: number; first_name?: string; last_name?
   try {
     await ensureCustomer(user);
   } catch (error) {
-    console.error("Customer upsert failed:", error);
+    console.error("Customer upsert failed:", safeErrorText(error));
   }
 }
 
@@ -272,7 +292,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
       throw new Error("Generated image was empty or exceeded Telegram's photo size limit.");
     }
   } catch (error) {
-    console.error("AI channel image generation failed; publishing the text post instead:", error);
+    console.error("AI channel image generation failed; publishing the text post instead:", safeErrorText(error));
   }
 
   return { text: text.slice(0, 900), topic, image, imageMimeType };
@@ -285,7 +305,7 @@ export async function sendGeneratedChannelPost(chatId: number, post: GeneratedCh
       await bot.api.sendPhoto(chatId, new InputFile(post.image, filename), { caption: post.text.slice(0, 1000) });
       return;
     } catch (error) {
-      console.error("Telegram photo publishing failed; falling back to text:", error);
+      console.error("Telegram photo publishing failed; falling back to text:", safeErrorText(error));
     }
   }
   await bot.api.sendMessage(chatId, post.text.slice(0, 3900));
@@ -300,6 +320,9 @@ async function showAdminPanel(ctx: any, language: Language): Promise<void> {
     reply_markup: keyboard(
       [{ text: language === "am" ? "📥 የቅርብ ትዕዛዞች" : "📥 Recent orders", callback_data: "admin:orders", style: "primary" }],
       [{ text: language === "am" ? "🧩 አገልግሎትና ዋጋ" : "🧩 Services & prices", callback_data: "admin:services" }, { text: language === "am" ? "🏆 ፖርትፎሊዮ" : "🏆 Portfolio", callback_data: "admin:portfolio" }],
+      [{ text: language === "am" ? "📊 የኤጀንሲ ዳሽቦርድ" : "📊 Agency dashboard", callback_data: "admin:dashboard", style: "success" }],
+      [{ text: language === "am" ? "🔎 ደንበኛ ፈልግ" : "🔎 Find customer", callback_data: "admin:customer_search" }],
+      [{ text: language === "am" ? "⭐ የደንበኛ ግምገማ" : "⭐ Customer reviews", callback_data: "admin:reviews" }, { text: language === "am" ? "🎁 ሪፈራል" : "🎁 Referral rewards", callback_data: "admin:referrals" }],
       [{ text: language === "am" ? "📊 ሪፖርት" : "📊 Reports", callback_data: "admin:stats" }],
       [{ text: language === "am" ? "📣 የቻናል ፖስት አስተዳደር" : "📣 Channel publishing", callback_data: "admin:channels" }],
       [{ text: language === "am" ? "🏠 ዋና ምናሌ" : "🏠 Main menu", callback_data: "menu:home" }],
@@ -307,45 +330,48 @@ async function showAdminPanel(ctx: any, language: Language): Promise<void> {
   });
 }
 
-async function notifyAdmins(order: any, customer: any): Promise<void> {
-  const text = [
+async function notifyAdmins(order: any, customer: any): Promise<boolean> {
+  const message = [
     "🆕 NEW ORDER — AK DEVELOP",
-    `Order: ${order.id}`,
-    `Customer: ${customer.first_name ?? ""} ${customer.last_name ?? ""}`.trim(),
-    `Telegram ID: ${customer.id}`,
-    `Username: ${customer.username ? `@${customer.username}` : "not set"}`,
-    `Service: ${order.service_slug}`,
-    `Project: ${safeText(order.project_name)}`,
-    `Budget: ${safeText(order.budget)}`,
-    `Deadline: ${safeText(order.deadline)}`,
-    `Details: ${safeText(order.description)}`,
-    `Attachments: ${(order.attachments ?? []).length}`,
+    "Order: " + order.id,
+    ("Customer: " + (customer.first_name ?? "") + " " + (customer.last_name ?? "")).trim(),
+    "Telegram ID: " + customer.id,
+    "Username: " + (customer.username ? "@" + customer.username : "not set"),
+    "Service: " + order.service_slug,
+    "Project: " + safeText(order.project_name),
+    "Budget: " + safeText(order.budget),
+    "Deadline: " + safeText(order.deadline),
+    "Details: " + safeText(order.description),
+    "Attachments: " + (order.attachments ?? []).length,
   ].join("\n");
   const actions = keyboard(
-    [{ text: "✅ Accept", callback_data: `admin:accept:${order.id}`, style: "success" }, { text: "💬 Send quote", callback_data: `admin:quote:${order.id}`, style: "primary" }],
-    [{ text: "⚙ In progress", callback_data: `admin:progress:${order.id}` }, { text: "❌ Reject", callback_data: `admin:reject:${order.id}`, style: "danger" }],
+    [{ text: "✅ Accept", callback_data: "admin:accept:" + order.id, style: "success" }, { text: "💬 Send quote", callback_data: "admin:quote:" + order.id, style: "primary" }],
+    [{ text: "⚙ In progress", callback_data: "admin:progress:" + order.id }, { text: "❌ Reject", callback_data: "admin:reject:" + order.id, style: "danger" }],
   );
+  let delivered = 0;
   for (const adminId of config.adminIds) {
     try {
-      await bot.api.sendMessage(adminId, text, { reply_markup: actions as any });
+      await bot.api.sendMessage(adminId, message, { reply_markup: actions as any });
+      delivered += 1;
       for (const item of (order.attachments ?? []) as Array<Record<string, unknown>>) {
         const fileId = String(item.file_id ?? "");
         if (!fileId) continue;
-        const caption = `Reference file for order ${order.id}`;
+        const caption = "Reference file for order " + order.id;
         if (item.type === "photo") await bot.api.sendPhoto(adminId, fileId, { caption });
         else if (item.type === "video") await bot.api.sendVideo(adminId, fileId, { caption });
         else if (item.type === "document") await bot.api.sendDocument(adminId, fileId, { caption });
       }
     } catch (error) {
-      console.error(`Could not notify admin ${adminId}:`, error);
+      console.error("Could not notify admin " + adminId + ":", safeErrorText(error));
     }
   }
+  return delivered > 0;
 }
 
 async function showServices(ctx: any, language: Language): Promise<void> {
   let services: any[] = [];
   if (databaseReady()) {
-    try { services = await listServices(); } catch (error) { console.error("Services read failed:", error); }
+    try { services = await listServices(); } catch (error) { console.error("Services read failed:", safeErrorText(error)); }
   }
   if (!services.length && !databaseReady()) {
     services = Object.entries(serviceFallback).map(([slug, item], index) => ({
@@ -377,7 +403,7 @@ async function showServices(ctx: any, language: Language): Promise<void> {
 async function showService(ctx: any, language: Language, slug: string): Promise<void> {
   let service: any = null;
   if (databaseReady()) {
-    try { service = await getService(slug); } catch (error) { console.error("Service lookup failed:", error); }
+    try { service = await getService(slug); } catch (error) { console.error("Service lookup failed:", safeErrorText(error)); }
     if (!service) return ctx.reply(t(language, "unknown"));
   }
   const fallback = serviceFallback[slug];
@@ -419,7 +445,7 @@ bot.command("start", async (ctx) => {
       });
       return;
     } catch (error) {
-      console.error("Bot logo delivery failed:", error);
+      console.error("Bot logo delivery failed:", safeErrorText(error));
     }
   }
   await ctx.reply(t(language, "welcome"), { parse_mode: "Markdown", reply_markup: menu });
@@ -486,7 +512,7 @@ bot.callbackQuery(/^lang:(am|en)$/, async (ctx) => {
   const language = ctx.match[1] as Language;
   localLanguages.set(ctx.from!.id, language);
   if (databaseReady()) {
-    try { await setCustomerLanguage(ctx.from!.id, language); } catch (error) { console.error("Language save failed:", error); }
+    try { await setCustomerLanguage(ctx.from!.id, language); } catch (error) { console.error("Language save failed:", safeErrorText(error)); }
   }
   await ctx.answerCallbackQuery({ text: language === "am" ? "ቋንቋ ተቀይሯል" : "Language updated" });
   await replyHome(ctx, language);
@@ -512,7 +538,7 @@ bot.callbackQuery("menu:portfolio", async (ctx) => {
   const language = await languageFor(ctx.from!.id);
   let projects: any[] = [];
   if (databaseReady()) {
-    try { projects = await listPortfolio(); } catch (error) { console.error("Portfolio read failed:", error); }
+    try { projects = await listPortfolio(); } catch (error) { console.error("Portfolio read failed:", safeErrorText(error)); }
   }
   const portfolioPriority = ["AK DEVELOP — Official Website", "Coca-Cola Platform", "Zentro"];
   const priorityOf = (project: any): number => {
@@ -584,12 +610,12 @@ bot.callbackQuery(/^package:(basic|growth|pro|premium|elite)$/, async (ctx) => {
       : `✅ You selected the ${selected.name} package — ${selected.price.toLocaleString("en-US")} ETB.\n`;
     await ctx.reply(selectedText + t(language, "orderStart"), { reply_markup: cancelKeyboard(language) as any });
   } catch (error) {
-    console.error("Website package selection failed:", error);
+    console.error("Website package selection failed:", safeErrorText(error));
     return ctx.reply(t(language, "orderFailed"));
   }
 });
 
-bot.callbackQuery(/^order:([a-z0-9_-]+)$/, async (ctx) => {
+bot.callbackQuery(/^order:(website|bot)$/, async (ctx) => {
   await ctx.answerCallbackQuery();
   const language = await languageFor(ctx.from!.id);
   if (!databaseReady()) return ctx.reply(t(language, "noDatabase"));
@@ -600,7 +626,7 @@ bot.callbackQuery(/^order:([a-z0-9_-]+)$/, async (ctx) => {
       const activeService = await getService(slug);
       if (!activeService) return ctx.reply(t(language, "unknown"));
     } catch (error) {
-      console.error("Order service validation failed:", error);
+      console.error("Order service validation failed:", safeErrorText(error));
       return ctx.reply(t(language, "orderFailed"));
     }
   } else if (!serviceFallback[slug]) {
@@ -627,7 +653,7 @@ bot.callbackQuery("menu:contact", async (ctx) => {
 bot.callbackQuery("flow:cancel", async (ctx) => {
   await ctx.answerCallbackQuery();
   if (databaseReady()) {
-    try { await clearSession(ctx.from!.id); } catch (error) { console.error(error); }
+    try { await clearSession(ctx.from!.id); } catch (error) { console.error(safeErrorText(error)); }
   }
   await ctx.reply(t(await languageFor(ctx.from!.id), "cancelled"));
 });
@@ -659,11 +685,17 @@ async function submitOrder(ctx: any): Promise<void> {
       deadline: String(payload.deadline ?? "Not specified"),
       attachments: Array.isArray(payload.attachments) ? payload.attachments as Array<Record<string, unknown>> : [],
     });
+    const adminNotified = await notifyAdmins(order, ctx.from!);
     await clearSession(ctx.from!.id);
-    await ctx.reply(t(language, "orderSaved").replace("{id}", order.id));
-    await notifyAdmins(order, ctx.from!);
+    const confirmationKey = adminNotified ? "orderSaved" : "orderSavedPendingAdmin";
+    await ctx.reply(t(language, confirmationKey).replace("{id}", order.id), {
+      reply_markup: keyboard(
+        [{ text: language === "am" ? "📦 ትዕዛዞቼን እይ" : "📦 Track my order", callback_data: "menu:orders", style: "success" }],
+        [{ text: language === "am" ? "🏠 ዋና ምናሌ" : "🏠 Main menu", callback_data: "menu:home", style: "primary" }],
+      ) as any,
+    });
   } catch (error) {
-    console.error("Order submission failed:", error);
+    console.error("Order submission failed:", safeErrorText(error));
     await ctx.reply(t(language, "orderFailed"));
   }
 }
@@ -679,7 +711,7 @@ bot.callbackQuery("admin:services", async (ctx) => {
     }]);
     rows.push([{ text: "⬅ Admin panel", callback_data: "admin:panel" }]);
     await ctx.reply("🧩 SERVICES & PRICING\nSelect a service to manage visibility or its displayed starting price.", { reply_markup: { inline_keyboard: rows } as any });
-  } catch (error) { console.error(error); await ctx.reply(t(await languageFor(ctx.from!.id), "orderFailed")); }
+  } catch (error) { console.error(safeErrorText(error)); await ctx.reply(t(await languageFor(ctx.from!.id), "orderFailed")); }
 });
 
 bot.callbackQuery(/^admin:svc:([a-z0-9_-]+)$/, async (ctx) => {
@@ -697,7 +729,7 @@ bot.callbackQuery(/^admin:svc:([a-z0-9_-]+)$/, async (ctx) => {
         [{ text: "⬅ Services", callback_data: "admin:services" }],
       ) as any,
     });
-  } catch (error) { console.error(error); await ctx.reply(t(await languageFor(ctx.from!.id), "orderFailed")); }
+  } catch (error) { console.error(safeErrorText(error)); await ctx.reply(t(await languageFor(ctx.from!.id), "orderFailed")); }
 });
 
 bot.callbackQuery(/^admin:svc_toggle:([a-z0-9_-]+)$/, async (ctx) => {
@@ -709,7 +741,7 @@ bot.callbackQuery(/^admin:svc_toggle:([a-z0-9_-]+)$/, async (ctx) => {
     if (!service) return ctx.reply(t(await languageFor(ctx.from!.id), "notFound"));
     await updateService(service.slug, { active: !service.active });
     await ctx.reply(`Updated ${service.title_en}: ${!service.active ? "visible" : "hidden"}.`);
-  } catch (error) { console.error(error); await ctx.reply(t(await languageFor(ctx.from!.id), "orderFailed")); }
+  } catch (error) { console.error(safeErrorText(error)); await ctx.reply(t(await languageFor(ctx.from!.id), "orderFailed")); }
 });
 
 bot.callbackQuery(/^admin:svc_price:([a-z0-9_-]+)$/, async (ctx) => {
@@ -732,7 +764,7 @@ bot.callbackQuery("admin:portfolio", async (ctx) => {
     rows.unshift([{ text: "➕ Add project", callback_data: "admin:project_add" }]);
     rows.push([{ text: "⬅ Admin panel", callback_data: "admin:panel" }]);
     await ctx.reply("🏆 PORTFOLIO MANAGER\nTap a project to publish or hide it.", { reply_markup: { inline_keyboard: rows } as any });
-  } catch (error) { console.error(error); await ctx.reply(t(await languageFor(ctx.from!.id), "orderFailed")); }
+  } catch (error) { console.error(safeErrorText(error)); await ctx.reply(t(await languageFor(ctx.from!.id), "orderFailed")); }
 });
 
 bot.callbackQuery(/^admin:project_toggle:([0-9a-f-]{36})$/i, async (ctx) => {
@@ -744,7 +776,7 @@ bot.callbackQuery(/^admin:project_toggle:([0-9a-f-]{36})$/i, async (ctx) => {
     if (!project) return ctx.reply(t(await languageFor(ctx.from!.id), "notFound"));
     await togglePortfolioProject(project.id, !project.visible);
     await ctx.reply(`${project.title}: ${!project.visible ? "published" : "hidden"}.`);
-  } catch (error) { console.error(error); await ctx.reply(t(await languageFor(ctx.from!.id), "orderFailed")); }
+  } catch (error) { console.error(safeErrorText(error)); await ctx.reply(t(await languageFor(ctx.from!.id), "orderFailed")); }
 });
 
 bot.callbackQuery("admin:project_add", async (ctx) => {
@@ -779,7 +811,7 @@ bot.callbackQuery("admin:channels", async (ctx) => {
       : "No channels are registered. Add your channel after giving the bot administrator permission to Post Messages.";
     await ctx.reply(`📣 CHANNEL PUBLISHING\n\n${note}`, { reply_markup: { inline_keyboard: rows } as any });
   } catch (error) {
-    console.error("Channel manager read failed:", error);
+    console.error("Channel manager read failed:", safeErrorText(error));
     await ctx.reply(t(language, "orderFailed"));
   }
 });
@@ -804,7 +836,7 @@ bot.callbackQuery(/^admin:channel_toggle:(-100\d+)$/, async (ctx) => {
     await setBotChannelEnabled(channel.chat_id, !channel.enabled);
     await ctx.reply(`${channel.chat_title}: ${!channel.enabled ? "automatic posts enabled" : "automatic posts paused"}.`);
   } catch (error) {
-    console.error("Channel toggle failed:", error);
+    console.error("Channel toggle failed:", safeErrorText(error));
     await ctx.reply(t(language, "orderFailed"));
   }
 });
@@ -817,7 +849,7 @@ bot.callbackQuery(/^admin:channel_remove:(-100\d+)$/, async (ctx) => {
     await removeBotChannel(Number(ctx.match[1]));
     await ctx.reply("✅ Channel removed. The bot will no longer publish there.");
   } catch (error) {
-    console.error("Channel removal failed:", error);
+    console.error("Channel removal failed:", safeErrorText(error));
     await ctx.reply(t(language, "orderFailed"));
   }
 });
@@ -841,7 +873,7 @@ bot.callbackQuery(/^admin:channel_post_now:(-100\d+)$/, async (ctx) => {
     await markBotChannelPublished(channelId, post.topic);
     await ctx.reply(`✅ A new post was published to ${safeText(channel.chat_title)}.`);
   } catch (error) {
-    console.error("Manual channel publishing failed:", error);
+    console.error("Manual channel publishing failed:", safeErrorText(error));
     await ctx.reply("⚠️ Could not create or publish the post. Check the Gemini API configuration and the channel's Post Messages permission.");
   }
 });
@@ -852,7 +884,7 @@ bot.callbackQuery("admin:stats", async (ctx) => {
   try {
     const stats = await getAdminStats();
     await ctx.reply(`📊 AK DEVELOP REPORT\nCustomers: ${stats.customers}\nTotal orders: ${stats.orders}\nOpen orders: ${stats.openOrders}\nPortfolio projects: ${stats.projects}`);
-  } catch (error) { console.error(error); await ctx.reply(t(await languageFor(ctx.from!.id), "orderFailed")); }
+  } catch (error) { console.error(safeErrorText(error)); await ctx.reply(t(await languageFor(ctx.from!.id), "orderFailed")); }
 });
 
 bot.callbackQuery("admin:panel", async (ctx) => {
@@ -876,7 +908,7 @@ bot.callbackQuery("admin:orders", async (ctx) => {
     }]);
     await ctx.reply(t(language, "adminOrderList"), { reply_markup: { inline_keyboard: rows } as any, parse_mode: "Markdown" });
   } catch (error) {
-    console.error("Admin order list failed:", error);
+    console.error("Admin order list failed:", safeErrorText(error));
     await ctx.reply(t(language, "orderFailed"));
   }
 });
@@ -908,7 +940,7 @@ bot.callbackQuery(/^admin:view:([0-9a-f-]{36})$/i, async (ctx) => {
     );
     await ctx.reply(text, { reply_markup: actions as any });
   } catch (error) {
-    console.error("Admin order view failed:", error);
+    console.error("Admin order view failed:", safeErrorText(error));
     await ctx.reply(t(language, "orderFailed"));
   }
 });
@@ -922,11 +954,20 @@ bot.callbackQuery(/^admin:(accept|progress|complete|reject):([0-9a-f-]{36})$/i, 
   const statusMap: Record<string, string> = { accept: "accepted", progress: "in_progress", complete: "completed", reject: "rejected" };
   try {
     const order = await changeOrderStatus(id, statusMap[action], ctx.from!.id);
+    const completed = statusMap[action] === "completed";
+    if (completed) {
+      try { await createPendingReferralReward(order.id); }
+      catch (rewardError) { console.error("Could not create pending referral reward:", safeErrorText(rewardError)); }
+    }
     const message = `Your AK Develop order status is now: ${statusMap[action].replace("_", " ")}.\nReference: ${order.id}`;
-    await bot.api.sendMessage(order.customer_telegram_id, message);
+    await bot.api.sendMessage(order.customer_telegram_id, message, completed ? {
+      reply_markup: {
+        inline_keyboard: [[{ text: "⭐ Rate your project", callback_data: `review:start:${order.id}` }]],
+      },
+    } : undefined);
     await ctx.reply(t(language, "statusUpdated"));
   } catch (error) {
-    console.error("Admin status update failed:", error);
+    console.error("Admin status update failed:", safeErrorText(error));
     await ctx.reply(t(language, "orderFailed"));
   }
 });
@@ -948,7 +989,7 @@ bot.on("message:text", async (ctx) => {
   if (!databaseReady()) return ctx.reply(t(language, "unknown"));
   let session;
   try { session = await getSession(ctx.from!.id); } catch (error) {
-    console.error("Session read failed:", error);
+    console.error("Session read failed:", safeErrorText(error));
     return ctx.reply(t(language, "orderFailed"));
   }
   if (!session || session.state === "idle") return ctx.reply(t(language, "unknown"));
@@ -972,7 +1013,7 @@ bot.on("message:text", async (ctx) => {
       await clearSession(ctx.from!.id);
       return ctx.reply(`✅ ${safeText(channel.title)} is authorized. The bot can now publish one AI-created post per day. Use the Channel publishing panel to pause, remove or publish now.`);
     } catch (error) {
-      console.error("Channel registration failed:", error);
+      console.error("Channel registration failed:", safeErrorText(error));
       return ctx.reply("⚠️ Could not register that channel. Check its username and make sure the bot has Post Messages permission.");
     }
   }
@@ -986,7 +1027,7 @@ bot.on("message:text", async (ctx) => {
       await bot.api.sendMessage(order.customer_telegram_id, `💬 AK Develop sent a quote for your order:\n\n${text.slice(0, 3000)}\n\nReference: ${order.id}`);
       return ctx.reply(t(language, "quoteSaved"));
     } catch (error) {
-      console.error("Quote save failed:", error);
+      console.error("Quote save failed:", safeErrorText(error));
       return ctx.reply(t(language, "orderFailed"));
     }
   }
@@ -998,7 +1039,7 @@ bot.on("message:text", async (ctx) => {
       await updateService(slug, { starting_price: text === "-" ? null : text.slice(0, 100) });
       await clearSession(ctx.from!.id);
       return ctx.reply(`Starting price updated for ${slug}.`);
-    } catch (error) { console.error(error); return ctx.reply(t(language, "orderFailed")); }
+    } catch (error) { console.error(safeErrorText(error)); return ctx.reply(t(language, "orderFailed")); }
   }
 
   if (session.state === "admin_project_create") {
@@ -1013,7 +1054,7 @@ bot.on("message:text", async (ctx) => {
       await createPortfolioProject({ title: fields[0].slice(0, 120), description: fields[1].slice(0, 1000), category: fields[2].slice(0, 40), cover_url: fields[3] === "-" ? null : fields[3], demo_url: fields[4] === "-" ? null : fields[4], video_url: fields[5] === "-" ? null : fields[5] });
       await clearSession(ctx.from!.id);
       return ctx.reply("✅ Project added and published in the portfolio.");
-    } catch (error) { console.error(error); return ctx.reply(t(language, "orderFailed")); }
+    } catch (error) { console.error(safeErrorText(error)); return ctx.reply(t(language, "orderFailed")); }
   }
 
   const payload = { ...session.payload };
@@ -1073,13 +1114,13 @@ bot.on(["message:photo", "message:video", "message:document"], async (ctx) => {
     await setSession(ctx.from!.id, "order_attachments", payload);
     await ctx.reply(`Attachment added (${(payload.attachments as unknown[]).length}/10). Send another or submit your order.`, { reply_markup: submitOrderKeyboard(await languageFor(ctx.from!.id)) as any });
   } catch (error) {
-    console.error("Attachment handling failed:", error);
+    console.error("Attachment handling failed:", safeErrorText(error));
     await ctx.reply(t(await languageFor(ctx.from!.id), "orderFailed"));
   }
 });
 
 bot.catch((error) => {
-  console.error("Telegram update failed:", error.error);
+  console.error("Telegram update failed:", safeErrorText(error.error));
 });
 
 export const telegramWebhook = webhookCallback(bot, "http");

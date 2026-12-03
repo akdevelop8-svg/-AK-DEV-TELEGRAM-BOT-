@@ -11,11 +11,20 @@ A polished Amharic/English Telegram bot for AK DEVELOP. It runs as a Telegram we
 - **CONTACT** shows the business Telegram, email and phone details.
 - The bot removes its previous reply in the private conversation when it sends the next response, keeping the chat tidy.
 
+## Advanced AI Agency Platform
+
+- **MY ORDERS** gives each Telegram customer private order status and a chronological activity timeline.
+- **Smart estimator** shows the published website package prices and explains that Telegram bot projects receive a custom quote.
+- **AI assistant** answers customer questions using the configured Gemini model and verified package prices. It cannot approve orders, process payments or promise delivery dates.
+- **Customer reviews** are restricted to completed orders, one review per order, and can be moderated by admins.
+- **Referral rewards** use personal Telegram invite links. Attribution is first-touch; rewards become eligible after a referred customer's order is completed. Admins approve and record amounts manually; no automatic transfer is performed.
+- **Agency dashboard** shows customer, order, review, referral and channel-post metrics, with customer lookup.
+
 ## Private admin
 
 Send `/admin` in a private chat. The command is intentionally omitted from the public command menu and is protected by `ADMIN_TELEGRAM_IDS`.
 
-The admin panel includes order review, services/pricing, portfolio management, reports and channel publishing. The portfolio manager's **Add project** action can be used whenever a new project is ready; it accepts title, description, category, optional image URL, demo URL and video URL.
+The admin panel includes order review, services/pricing, portfolio management, reports, the Advanced Agency Dashboard and channel publishing. The portfolio manager's **Add project** action can be used whenever a new project is ready; it accepts title, description, category, optional image URL, demo URL and video URL.
 
 ## AI channel publishing (no group automation)
 
