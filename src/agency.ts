@@ -421,11 +421,12 @@ export function registerAgencyFeatures(bot: any): void {
         await ctx.replyWithChatAction("typing").catch(() => undefined);
         try {
           const answer = await answerCustomerQuestion(text, language, previousHistory);
-          const nextHistory: AssistantHistoryItem[] = [
+          const nextHistoryItems: AssistantHistoryItem[] = [
             ...previousHistory,
             { role: "customer", text: text.slice(0, 1600) },
             { role: "assistant", text: answer.slice(0, 1600) },
-          ].slice(-8);
+          ];
+          const nextHistory = nextHistoryItems.slice(-8);
           await setSession(user.id, "agency_assistant", { history: nextHistory });
           await ctx.reply(answer);
         } catch (error) {
