@@ -1,0 +1,18 @@
+{
+  "name": "ak-personal-telegram-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@google/generative-ai": "^0.24.1",
+    "fastify": "^5.2.1",
+    "telegram": "^2.26.22"
+  }
+}
