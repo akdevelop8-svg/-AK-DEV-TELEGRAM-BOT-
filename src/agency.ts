@@ -1,6 +1,6 @@
 import {
   clearSession, createCustomerReview, databaseReady, ensureCustomer, getAdvancedAgencyStats,
-  ensureReferralCode, getCustomerReview, getCustomerSummary, getCustomerLanguage, getOrder,
+ getCustomerReview, getCustomerSummary, getCustomerLanguage, getOrder,
   getReferralOverview, getSession, listCustomerOrders, listOrderEvents, listRecentReviews,
   listReferralRewards, recordReferral, setCustomerReviewVisibility, setReferralRewardStatus, setSession,
 } from "./db.js";
