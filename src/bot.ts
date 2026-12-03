@@ -50,7 +50,7 @@ const publicCommands = [
 void Promise.all([
   bot.api.setMyCommands(publicCommands, { scope: { type: "default" } }),
   bot.api.setMyCommands(publicCommands, { scope: { type: "all_private_chats" } }),
-]).catch((error) => console.error("Could not sync public Telegram commands:", error));
+]).catch((error) => console.error("Could not sync public Telegram commands:", safeErrorText(error)));
 
 // Keep private chats tidy. Text replies remove the prior bot response; callback
 // navigation edits the clicked bot message in place whenever Telegram allows it.
