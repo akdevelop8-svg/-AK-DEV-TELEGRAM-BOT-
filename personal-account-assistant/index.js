@@ -182,6 +182,22 @@ app.post("/setup/verify-code", async (req, reply) => {
   pendingLogin = null;
   return { connected: true, message: "Telegram account connected. No chats are enabled yet." };
 });
+app.post("/chats/allow-username", async (req, reply) => {
+  if (!auth(req, reply)) return;
+  if (!telegram) return reply.code(503).send({ error: "Connect the Telegram account first" });
+  const username = String(req.body?.username || "").trim().replace(/^@/, "");
+  if (!/^[A-Za-z0-9_]{5,32}$/.test(username)) return reply.code(400).send({ error: "Enter a valid Telegram username" });
+  try {
+    const entity = await telegram.getEntity(username);
+    if (entity.className !== "User" || entity.bot || entity.deleted) return reply.code(400).send({ error: "Only real private user accounts can be allowlisted" });
+    const chatId = String(entity.id);
+    state.chats[chatId] = { ...(state.chats[chatId] || {}), enabled: true, autoSend: req.body?.autoSend === true, username, history: state.chats[chatId]?.history || [], corrections: state.chats[chatId]?.corrections || [], firstDisclosureSent: state.chats[chatId]?.firstDisclosureSent || false };
+    await saveState();
+    return { chatId, username, enabled: true, autoSend: state.chats[chatId].autoSend, message: "Selected private contact added. Approval mode is default." };
+  } catch {
+    return reply.code(404).send({ error: "Could not resolve that Telegram username. Check it and try again." });
+  }
+});
 app.post("/chats/:chatId/allow", async (req, reply) => {
   if (!auth(req, reply)) return;
   const chatId = String(req.params.chatId || "");
