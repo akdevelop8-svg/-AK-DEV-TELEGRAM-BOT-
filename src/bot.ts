@@ -281,7 +281,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     codePostSlot ? "Include one short fenced code block with a language label. Return only the final post."
       : "Do not include code snippets in this post. Return only the final post.",
   ].join("\n");
-  const text = (await generateChannelPostText(prompt, systemInstruction, technologyNews)).slice(0, 900);
+  let text = (await generateChannelPostText(prompt, systemInstruction, technologyNews)).slice(0, 900);
   const topic = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.replace(/^[:#*`🎯📌✨🚀💡🧠🛠️📣\s]+/, "").slice(0, 180) || "AK DEVELOP technology post";
   let codePost = /\x60\x60\x60[\s\S]*?\x60\x60\x60/.test(text);
   if (codePostSlot && !codePost) {
