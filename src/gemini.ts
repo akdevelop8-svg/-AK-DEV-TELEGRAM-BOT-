@@ -108,7 +108,10 @@ export async function generateGeminiText(options: GeminiTextOptions): Promise<st
         }
 
         const answer = readText(data);
-        if (answer) return answer;
+        if (answer) {
+          console.info("Gemini text generation succeeded", { model });
+          return answer;
+        }
 
         const reason = data.promptFeedback?.blockReason
           || data.candidates?.[0]?.finishReason
@@ -129,6 +132,9 @@ export async function generateGeminiText(options: GeminiTextOptions): Promise<st
     }
 
     if (lastError.message === "GEMINI_API_KEY_REJECTED") throw lastError;
+    if (modelIndex + 1 < models.length) {
+      console.warn("Gemini model failed; moving to fallback", { model, error: lastError.message });
+    }
   }
 
   throw lastError;
