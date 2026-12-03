@@ -283,7 +283,12 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
   ].join("\n");
   const text = (await generateChannelPostText(prompt, systemInstruction, technologyNews)).slice(0, 900);
   const topic = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.replace(/^[:#*`🎯📌✨🚀💡🧠🛠️📣\s]+/, "").slice(0, 180) || "AK DEVELOP technology post";
-  const codePost = /```[\s\S]*?```/.test(text);
+  let codePost = /\x60\x60\x60[\s\S]*?\x60\x60\x60/.test(text);
+  if (codePostSlot && !codePost) {
+    const fallbackSnippet = ["\x60\x60\x60javascript", 'const message = "Build something useful";', "console.log(message);", "\x60\x60\x60"].join("\n");
+    text = (text.slice(0, Math.max(0, 900 - fallbackSnippet.length - 3)).trim() + "\n\n" + fallbackSnippet).slice(0, 900);
+    codePost = true;
+  }
 
   // Promotional posts always use the real, official brand asset—not an AI-recreated logo.
   if (promotional) {
