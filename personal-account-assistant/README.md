@@ -35,7 +35,7 @@ openssl rand -hex 32
 ```
 Use the first value as ADMIN_TOKEN and the second as SESSION_ENCRYPTION_KEY.
 
-## Telegram account onboarding
+## Owner dashboard\n\nOpen the Railway service root URL to use the mobile-friendly owner dashboard. Enter the ADMIN_TOKEN from Railway Variables; it is kept in browser session storage only. The dashboard can connect Telegram, select a contact by username, pause/resume, review and approve drafts, save chat-specific corrections, and disable a chat.\n\n## Telegram account onboarding
 
 All admin routes require the header `x-admin-token: <ADMIN_TOKEN>`. Use HTTPS only.
 
