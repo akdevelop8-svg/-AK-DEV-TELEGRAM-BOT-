@@ -12,6 +12,7 @@ import {
   removeBotChannel,
   markBotChannelPublished,
   createOrderRecord,
+  createPendingReferralReward,
   databaseReady,
   ensureCustomer,
   getCustomerLanguage,
@@ -34,6 +35,7 @@ import {
 import { cancelKeyboard, homeKeyboard, keyboard, languageKeyboard, submitOrderKeyboard } from "./keyboards.js";
 import { t, type Language } from "./i18n.js";
 import { formatWebsitePricing, getWebsitePackage, websitePackages } from "./pricing.js";
+import { registerAgencyFeatures } from "./agency.js";
 
 export const bot = new Bot(config.botToken);
 const localLanguages = new Map<number, Language>();
@@ -43,6 +45,7 @@ const localLanguages = new Map<number, Language>();
 const publicCommands = [
   { command: "start", description: "Open the AK DEVELOP menu" },
   { command: "help", description: "How to use this bot" },
+  { command: "orders", description: "Track your project orders" },
 ];
 void Promise.all([
   bot.api.setMyCommands(publicCommands, { scope: { type: "default" } }),
@@ -144,6 +147,8 @@ bot.use(async (ctx: any, next: () => Promise<void>) => {
   }
   await next();
 });
+
+registerAgencyFeatures(bot);
 
 const isAdmin = (telegramId: number): boolean => config.adminIds.includes(telegramId);
 const safeText = (value: unknown): string => String(value ?? "").replace(/[<>]/g, "").slice(0, 3500);
@@ -300,6 +305,9 @@ async function showAdminPanel(ctx: any, language: Language): Promise<void> {
     reply_markup: keyboard(
       [{ text: language === "am" ? "📥 የቅርብ ትዕዛዞች" : "📥 Recent orders", callback_data: "admin:orders", style: "primary" }],
       [{ text: language === "am" ? "🧩 አገልግሎትና ዋጋ" : "🧩 Services & prices", callback_data: "admin:services" }, { text: language === "am" ? "🏆 ፖርትፎሊዮ" : "🏆 Portfolio", callback_data: "admin:portfolio" }],
+      [{ text: language === "am" ? "📊 የኤጀንሲ ዳሽቦርድ" : "📊 Agency dashboard", callback_data: "admin:dashboard", style: "success" }],
+      [{ text: language === "am" ? "🔎 ደንበኛ ፈልግ" : "🔎 Find customer", callback_data: "admin:customer_search" }],
+      [{ text: language === "am" ? "⭐ የደንበኛ ግምገማ" : "⭐ Customer reviews", callback_data: "admin:reviews" }, { text: language === "am" ? "🎁 ሪፈራል" : "🎁 Referral rewards", callback_data: "admin:referrals" }],
       [{ text: language === "am" ? "📊 ሪፖርት" : "📊 Reports", callback_data: "admin:stats" }],
       [{ text: language === "am" ? "📣 የቻናል ፖስት አስተዳደር" : "📣 Channel publishing", callback_data: "admin:channels" }],
       [{ text: language === "am" ? "🏠 ዋና ምናሌ" : "🏠 Main menu", callback_data: "menu:home" }],
@@ -922,8 +930,17 @@ bot.callbackQuery(/^admin:(accept|progress|complete|reject):([0-9a-f-]{36})$/i, 
   const statusMap: Record<string, string> = { accept: "accepted", progress: "in_progress", complete: "completed", reject: "rejected" };
   try {
     const order = await changeOrderStatus(id, statusMap[action], ctx.from!.id);
+    const completed = statusMap[action] === "completed";
+    if (completed) {
+      try { await createPendingReferralReward(order.id); }
+      catch (rewardError) { console.error("Could not create pending referral reward:", rewardError); }
+    }
     const message = `Your AK Develop order status is now: ${statusMap[action].replace("_", " ")}.\nReference: ${order.id}`;
-    await bot.api.sendMessage(order.customer_telegram_id, message);
+    await bot.api.sendMessage(order.customer_telegram_id, message, completed ? {
+      reply_markup: {
+        inline_keyboard: [[{ text: "⭐ Rate your project", callback_data: `review:start:${order.id}` }]],
+      },
+    } : undefined);
     await ctx.reply(t(language, "statusUpdated"));
   } catch (error) {
     console.error("Admin status update failed:", error);
