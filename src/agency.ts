@@ -43,7 +43,7 @@ async function showCustomerOrders(ctx: any): Promise<void> {
       text: String(order.service_slug).toUpperCase() + " • " + statusLabel(order.status, language) + " • " + String(order.id).slice(0, 8),
       callback_data: "orders:view:" + order.id,
     }]);
-    rows.push([{ text: "🏠 Main menu", callback_data: "menu:home" }]);
+    rows.push([{ text: "🏠 Main menu", callback_data: "menu:home", style: "primary" }]);
     await ctx.reply(language === "am"
       ? "📦 የእርስዎ ትዕዛዞች\nሁኔታውን እና የሂደት ታሪኩን ለማየት ትዕዛዝ ይምረጡ።"
       : "📦 YOUR ORDERS\nChoose an order to view its status and activity timeline.",
@@ -220,21 +220,25 @@ async function showAdminDashboard(ctx: any): Promise<void> {
 async function showAdminReviews(ctx: any): Promise<void> {
   if (!isAdmin(ctx.from.id)) return ctx.reply("Admin access only.");
   try {
-    const reviews = await listRecentReviews();
+    const reviews = (await listRecentReviews()).slice(0, 12);
     if (!reviews.length) return ctx.reply("⭐ No customer reviews have been submitted yet.", {
       reply_markup: markup([{ text: "⬅ Dashboard", callback_data: "admin:dashboard" }]),
     });
-    for (const review of reviews) {
-      const snippet = clean(review.comment || "Rating only", 70);
-      await ctx.reply(
-        "⭐ " + review.rating + "/5 • " + (review.visible ? "PUBLIC" : "HIDDEN") +
-        "\nOrder: " + String(review.order_id).slice(0, 8) +
-        "\nCustomer: " + review.customer_telegram_id +
-        "\n" + snippet,
-        { reply_markup: markup([{ text: review.visible ? "Hide review" : "Show review", callback_data: "admin:review_toggle:" + review.id }]) },
-      );
-    }
-    await ctx.reply("Review manager", { reply_markup: markup([{ text: "⬅ Dashboard", callback_data: "admin:dashboard" }]) });
+    const summary = reviews.map((review: any, index: number) =>
+      (index + 1) + ". ⭐ " + review.rating + "/5 • " + (review.visible ? "PUBLIC" : "HIDDEN") +
+      "\nOrder: " + String(review.order_id).slice(0, 8) +
+      " • Customer: " + review.customer_telegram_id +
+      "\n" + clean(review.comment || "Rating only", 90),
+    );
+    const rows: any[][] = reviews.map((review: any) => [{
+      text: (review.visible ? "Hide" : "Publish") + " • " + String(review.order_id).slice(0, 8),
+      callback_data: "admin:review_toggle:" + review.id,
+      style: review.visible ? "danger" : "success",
+    }]);
+    rows.push([{ text: "⬅ Dashboard", callback_data: "admin:dashboard", style: "primary" }]);
+    await ctx.reply(("⭐ CUSTOMER REVIEWS\n\n" + summary.join("\n\n")).slice(0, 3900), {
+      reply_markup: markup(...rows),
+    });
   } catch (error) {
     console.error("Review manager failed:", error);
     await ctx.reply("Could not load customer reviews.");
@@ -244,26 +248,30 @@ async function showAdminReviews(ctx: any): Promise<void> {
 async function showAdminReferrals(ctx: any): Promise<void> {
   if (!isAdmin(ctx.from.id)) return ctx.reply("Admin access only.");
   try {
-    const rewards = await listReferralRewards();
+    const rewards = (await listReferralRewards()).slice(0, 10);
     if (!rewards.length) return ctx.reply("🎁 No referral rewards are waiting for review.", {
       reply_markup: markup([{ text: "⬅ Dashboard", callback_data: "admin:dashboard" }]),
     });
+    const summary = rewards.map((reward: any, index: number) => [
+      (index + 1) + ". 🎁 " + reward.status.toUpperCase(),
+      "Referrer: " + reward.referrer_telegram_id,
+      "Referred customer: " + reward.referred_telegram_id,
+      "Completed order: " + String(reward.order_id).slice(0, 8),
+      reward.amount_etb != null ? "Recorded amount: " + Number(reward.amount_etb).toLocaleString("en-US") + " ETB" : "Amount: not set",
+    ].join("\n"));
+    const rows: any[][] = [];
     for (const reward of rewards) {
-      const lines = [
-        "🎁 REFERRAL REWARD • " + reward.status.toUpperCase(),
-        "Referrer: " + reward.referrer_telegram_id,
-        "Referred customer: " + reward.referred_telegram_id,
-        "Completed order: " + String(reward.order_id).slice(0, 8),
-        reward.amount_etb != null ? "Recorded amount: " + Number(reward.amount_etb).toLocaleString("en-US") + " ETB" : "Amount: not set",
-      ];
-      const rows: any[][] = [];
       if (reward.status === "pending") {
-        rows.push([{ text: "✅ Approve and set amount", callback_data: "admin:reward_approve:" + reward.id }]);
-        rows.push([{ text: "✖ Reject", callback_data: "admin:reward_reject:" + reward.id, style: "danger" }]);
+        rows.push([
+          { text: "✅ Approve " + String(reward.order_id).slice(0, 6), callback_data: "admin:reward_approve:" + reward.id, style: "success" },
+          { text: "✖ Reject", callback_data: "admin:reward_reject:" + reward.id, style: "danger" },
+        ]);
       }
-      await ctx.reply(lines.join("\n"), { reply_markup: markup(...rows) });
     }
-    await ctx.reply("Referral reward manager", { reply_markup: markup([{ text: "⬅ Dashboard", callback_data: "admin:dashboard" }]) });
+    rows.push([{ text: "⬅ Dashboard", callback_data: "admin:dashboard", style: "primary" }]);
+    await ctx.reply(("🎁 REFERRAL REWARDS\n\n" + summary.join("\n\n")).slice(0, 3900), {
+      reply_markup: markup(...rows),
+    });
   } catch (error) {
     console.error("Referral manager failed:", error);
     await ctx.reply("Could not load referral rewards.");
