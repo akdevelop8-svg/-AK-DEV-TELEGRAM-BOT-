@@ -212,8 +212,110 @@ export interface GeneratedChannelPost {
   imageMimeType?: string;
 }
 
+type GeminiChannelResponse = {
+  output_text?: string;
+  status?: string;
+  steps?: Array<{
+    type?: string;
+    content?: Array<{ type?: string; text?: string }>;
+  }>;
+  error?: { message?: string };
+};
+
+function extractChannelGeminiText(data: GeminiChannelResponse): string {
+  if (typeof data.output_text === "string" && data.output_text.trim()) {
+    return data.output_text.trim();
+  }
+  return (data.steps ?? [])
+    .filter((step) => step.type === "model_output")
+    .flatMap((step) => step.content ?? [])
+    .filter((part) => part.type === "text" && typeof part.text === "string")
+    .map((part) => part.text!.trim())
+    .filter(Boolean)
+    .join("\n\n")
+    .trim();
+}
+
+async function generateChannelPostText(prompt: string, systemInstruction: string): Promise<string> {
+  if (!config.geminiApiKey) throw new Error("GEMINI_API_KEY_MISSING");
+
+  // Retry transient Google API failures once, then try a stable fallback model.
+  const models = [...new Set([config.geminiModel, "gemini-3.6-flash"])];
+  let lastError: Error = new Error("GEMINI_EMPTY_MODEL_OUTPUT");
+
+  for (const [modelIndex, model] of models.entries()) {
+    const attempts = modelIndex === 0 ? 2 : 1;
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      try {
+        const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": config.geminiApiKey,
+            "Api-Revision": "2026-05-20",
+          },
+          body: JSON.stringify({
+            model,
+            input: prompt,
+            system_instruction: systemInstruction,
+            store: false,
+          }),
+          signal: AbortSignal.timeout(8500),
+        });
+
+        const raw = await response.text();
+        let data: GeminiChannelResponse;
+        try {
+          data = JSON.parse(raw) as GeminiChannelResponse;
+        } catch {
+          throw new Error("Gemini returned a non-JSON response.");
+        }
+
+        if (!response.ok) {
+          const detail = String(data.error?.message ?? "").slice(0, 220);
+          if (response.status === 401 || response.status === 403) {
+            throw new Error("GEMINI_API_KEY_REJECTED");
+          }
+          if (response.status === 429) {
+            lastError = new Error("GEMINI_RATE_LIMIT");
+          } else {
+            lastError = new Error(`Gemini HTTP ${response.status}${detail ? ": " + detail : ""}`);
+          }
+          const retryable = [429, 500, 502, 503, 504].includes(response.status);
+          if (retryable && attempt + 1 < attempts) {
+            await new Promise((resolve) => setTimeout(resolve, 650));
+            continue;
+          }
+          break;
+        }
+
+        if (data.status && data.status !== "completed") {
+          lastError = new Error("Gemini interaction status: " + data.status);
+          break;
+        }
+
+        const text = extractChannelGeminiText(data);
+        if (text) return text;
+        lastError = new Error("Gemini returned no text in output_text or steps[].content[].text.");
+        break;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (message === "GEMINI_API_KEY_REJECTED") throw error;
+        lastError = error instanceof Error ? error : new Error(message);
+        if (attempt + 1 < attempts) {
+          await new Promise((resolve) => setTimeout(resolve, 650));
+          continue;
+        }
+        break;
+      }
+    }
+    if (lastError.message === "GEMINI_API_KEY_REJECTED") throw lastError;
+  }
+
+  throw lastError;
+}
+
 export async function generateChannelPost(postsCount: number, lastTopic: string | null): Promise<GeneratedChannelPost> {
-  if (!config.geminiApiKey) throw new Error("GEMINI_API_KEY is not configured.");
   const promotional = postsCount % 4 === 3;
   const systemInstruction = [
     "You are the editorial writer for AK DEVELOP's official Telegram channel.",
@@ -232,20 +334,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     lastTopic ? `Avoid repeating this recent topic: ${lastTopic}.` : "Choose a clear, useful topic.",
     "Return only the final post. Do not add writing notes or explain your process.",
   ].join("\n");
-  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": config.geminiApiKey },
-    body: JSON.stringify({
-      model: config.geminiModel,
-      input: prompt,
-      system_instruction: systemInstruction,
-      store: false,
-    }),
-  });
-  const data = await response.json() as { output_text?: string; error?: { message?: string } };
-  if (!response.ok) throw new Error(data.error?.message || `Gemini returned HTTP ${response.status}`);
-  const text = data.output_text?.trim();
-  if (!text) throw new Error("Gemini returned an empty channel post.");
+  const text = await generateChannelPostText(prompt, systemInstruction);
   const topic = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.replace(/^[:#*🎯📌✨🚀💡🧠🛠️📣\s]+/, "").slice(0, 180) || "AK DEVELOP technology post";
 
   let image: Buffer | undefined;
@@ -273,7 +362,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
             imageConfig: { aspectRatio: "16:9", imageSize: "1K" },
           },
         }),
-        signal: AbortSignal.timeout(22000),
+        signal: AbortSignal.timeout(12000),
       },
     );
     const imageData = await imageResponse.json() as {
@@ -873,8 +962,9 @@ bot.callbackQuery(/^admin:channel_post_now:(-100\d+)$/, async (ctx) => {
     await markBotChannelPublished(channelId, post.topic);
     await ctx.reply(`✅ A new post was published to ${safeText(channel.chat_title)}.`);
   } catch (error) {
-    console.error("Manual channel publishing failed:", safeErrorText(error));
-    await ctx.reply("⚠️ Could not create or publish the post. Check the Gemini API configuration and the channel's Post Messages permission.");
+    const detail = safeErrorText(error).replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]").slice(0, 300);
+    console.error("Manual channel publishing failed:", detail);
+    await ctx.reply("⚠️ Publish failed.\n\nReason: " + safeText(detail));
   }
 });
 
@@ -1123,4 +1213,4 @@ bot.catch((error) => {
   console.error("Telegram update failed:", safeErrorText(error.error));
 });
 
-export const telegramWebhook = webhookCallback(bot, "http");
+export const telegramWebhook = webhookCallback(bot, "http", { timeoutMilliseconds: 50000 });
