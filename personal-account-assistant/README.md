@@ -19,6 +19,7 @@ Set the Railway service root directory to `/personal-account-assistant`, attach 
 
 - `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`: from https://my.telegram.org/apps
 - `GEMINI_API_KEY`: from Google AI Studio
+- `GEMINI_MODEL` (optional): defaults to `gemini-3.8-flash`
 - `ADMIN_TOKEN`: a random secret of at least 32 characters
 - `SESSION_ENCRYPTION_KEY`: 32 random bytes encoded as 64 hexadecimal characters
 - `DATA_DIR`: `/data`
@@ -33,7 +34,7 @@ Health check: `/health`
 
 Open the Railway service's public HTTPS URL. Enter the `ADMIN_TOKEN` from Railway Variables. It is stored only in the current browser tab's session storage.
 
-The dashboard supports Telegram sign-in, allowlisting a contact by username, pausing/resuming, reviewing and approving drafts, viewing allowed chats, disabling a chat, clearing its saved context, and saving chat-specific corrections.
+The dashboard supports Telegram sign-in, allowlisting a contact by username, pausing/resuming, testing Gemini connectivity, reviewing and approving drafts, viewing allowed chats, disabling a chat, clearing its saved context, and saving chat-specific corrections. After connecting Telegram and adding a contact, press **Resume (approval mode)**. Send a new private text message from that contact, then choose **Refresh drafts**. Approval mode deliberately does not send until you choose **Approve and send**. The status panel records the last incoming event, last successful AI generation, and last processing error.
 
 ## Telegram sign-in
 
@@ -49,7 +50,7 @@ Never share Telegram login codes, 2FA passwords, the admin token, or encryption 
 All routes except `GET /health` and `GET /` require `x-admin-token`.
 
 - `GET /status`, `GET /chats`, `GET /drafts`
-- `POST /setup/send-code`, `POST /setup/verify-code`
+- `POST /setup/send-code`, `POST /setup/verify-code`, `POST /test-ai`
 - `POST /chats/allow-username`, `POST /chats/:chatId/allow`
 - `POST /chats/:chatId/disable`, `POST /chats/:chatId/correction`
 - `DELETE /chats/:chatId/memory`
