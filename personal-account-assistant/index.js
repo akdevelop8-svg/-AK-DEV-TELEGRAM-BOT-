@@ -6,6 +6,7 @@ import { GoogleGenerativeAI } from "@google/generative-ai";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { createInitialState, normalizeState, shouldProcessIncoming, pruneProcessed } from "./core.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = process.env.DATA_DIR || "/data";
@@ -19,7 +20,9 @@ const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 const genAI = GEMINI_API_KEY ? new GoogleGenerativeAI(GEMINI_API_KEY) : null;
 
 const app = Fastify({ logger: { redact: ["req.headers.x-admin-token", "req.body.password", "req.body.code"] } });
-let state = { paused: true, chats: {}, drafts: {}, processed: {}, firstDisclosureSent: {} };
+let state = createInitialState();
+const processingMessages = new Set();
+const chatQueues = new Map();
 let telegram = null;
 let pendingLogin = null;
 const lastReplyAt = new Map();
@@ -50,8 +53,8 @@ async function saveState() {
 }
 async function loadState() {
   await fs.mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
-  try { state = { ...state, ...JSON.parse(await fs.readFile(STATE_FILE, "utf8")) }; }
-  catch (e) { if (e.code !== "ENOENT") throw e; await saveState(); }
+  try { state = normalizeState(JSON.parse(await fs.readFile(STATE_FILE, "utf8"))); }
+  catch (e) { if (e.code !== "ENOENT") throw e; state = createInitialState(); await saveState(); }
 }
 function encryptSession(session) {
   const iv = crypto.randomBytes(12);
@@ -100,37 +103,42 @@ async function askGemini(chatId, incomingText) {
   const result = await model.generateContent(prompt);
   return result.response.text().trim().slice(0, 3500);
 }
-async function onIncomingMessage(event) {
+async function processIncomingMessage(event) {
+  const msg = event.message;
+  const chatId = String(event.chatId);
+  const chat = state.chats[chatId];
+  const incomingText = String(msg?.message || "").trim();
+  const key = chatId + ":" + String(msg?.id);
+  if (!shouldProcessIncoming({ message: msg, isPrivate: event.isPrivate, paused: state.paused, enabled: chat?.enabled, incomingText })) return;
+  if (state.processed[key] || processingMessages.has(key)) return;
+  processingMessages.add(key);
   try {
-    const msg = event.message;
-    if (!msg || msg.out || !event.isPrivate || state.paused) return;
-    const chatId = String(event.chatId);
-    const chat = state.chats[chatId];
-    if (!chat?.enabled) return;
-    const incomingText = String(msg.message || "").trim();
-    if (!incomingText || incomingText.startsWith("/")) return;
-    const key = chatId + ":" + String(msg.id);
-    if (state.processed[key]) return;
-    state.processed[key] = Date.now();
-    if (Object.keys(state.processed).length > 2000) state.processed = Object.fromEntries(Object.entries(state.processed).sort((a, b) => a[1] - b[1]).slice(-1000));
-    const last = lastReplyAt.get(chatId) || 0;
-    if (Date.now() - last < 20000) return;
-    lastReplyAt.set(chatId, Date.now());
-    const draft = await askGemini(chatId, incomingText);
-    const disclosure = chat.firstDisclosureSent ? "" : "Notice: an assistant is replying on AK's behalf.\n\n";
-    const finalText = (disclosure + draft).slice(0, 3900);
-    chat.history = [...(chat.history || []), { role: "user", text: incomingText, at: Date.now() }, { role: "assistant", text: draft, at: Date.now() }].slice(-30);
+    const draftText = await askGemini(chatId, incomingText);
+    const disclosure = chat.firstDisclosureSent ? "" : "Notice: an assistant is replying on AK's behalf.\\n\\n";
+    const finalText = (disclosure + draftText).slice(0, 3900);
+    const now = Date.now();
+    chat.history = [...(chat.history || []), { role: "user", text: incomingText, at: now }].slice(-30);
     if (chat.autoSend === true) {
       await telegram.sendMessage(event.chatId, { message: finalText, replyTo: msg.id });
       chat.firstDisclosureSent = true;
+      chat.history = [...chat.history, { role: "assistant", text: draftText, at: Date.now() }].slice(-30);
     } else {
       const id = crypto.randomUUID();
-      state.drafts[id] = { id, chatId, username: chat.username || null, messageId: msg.id, text: finalText, createdAt: Date.now(), status: "pending" };
+      state.drafts[id] = { id, chatId, username: chat.username || null, messageId: msg.id, incomingText, text: finalText, createdAt: now, status: "pending" };
     }
+    state.processed[key] = now;
+    state.processed = pruneProcessed(state.processed);
     await saveState();
-  } catch (error) {
-    app.log.error({ err: error }, "Incoming message processing failed");
+  } finally {
+    processingMessages.delete(key);
   }
+}
+async function onIncomingMessage(event) {
+  const chatId = String(event.chatId);
+  const previous = chatQueues.get(chatId) || Promise.resolve();
+  const next = previous.then(() => processIncomingMessage(event)).catch(error => app.log.error({ err: error }, "Incoming message processing failed"));
+  chatQueues.set(chatId, next);
+  try { await next; } finally { if (chatQueues.get(chatId) === next) chatQueues.delete(chatId); }
 }
 async function bootSavedSession() {
   try {
@@ -144,6 +152,11 @@ async function bootSavedSession() {
 
 app.get("/", async (req, reply) => reply.type("text/html; charset=utf-8").send(await fs.readFile(path.join(process.cwd(), "admin.html"), "utf8")));
 app.get("/health", async () => ({ ok: true, telegramConnected: Boolean(telegram), paused: state.paused }));
+app.get("/chats", async (req, reply) => {
+  if (!auth(req, reply)) return;
+  const pending = Object.values(state.drafts).filter(x => x.status === "pending");
+  return Object.entries(state.chats).map(([chatId, chat]) => ({ chatId, username: chat.username || null, enabled: Boolean(chat.enabled), autoSend: chat.autoSend === true, pendingDrafts: pending.filter(x => x.chatId === chatId).length }));
+});
 app.get("/status", async (req, reply) => {
   if (!auth(req, reply)) return;
   return { telegramConnected: Boolean(telegram), paused: state.paused, allowlistedChats: Object.keys(state.chats).filter(id => state.chats[id].enabled), pendingDrafts: Object.values(state.drafts).filter(x => x.status === "pending").length, missingEnvironment: requireEnv() };
@@ -233,12 +246,22 @@ app.post("/drafts/:id/send", async (req, reply) => {
   if (!telegram) return reply.code(503).send({ error: "Telegram is not connected" });
   const draft = state.drafts[req.params.id];
   if (!draft || draft.status !== "pending") return reply.code(404).send({ error: "Pending draft not found" });
-  await telegram.sendMessage(draft.username || draft.chatId, { message: draft.text, replyTo: draft.messageId });
-  draft.status = "sent";
   const chat = state.chats[draft.chatId];
-  if (chat) chat.firstDisclosureSent = true;
+  if (!chat?.enabled) return reply.code(409).send({ error: "This chat is disabled. Re-enable it before sending the draft." });
+  draft.status = "sending";
   await saveState();
-  return { sent: true };
+  try {
+    await telegram.sendMessage(draft.username || draft.chatId, { message: draft.text, replyTo: draft.messageId });
+    draft.status = "sent";
+    chat.firstDisclosureSent = true;
+    chat.history = [...(chat.history || []), { role: "assistant", text: draft.text.replace(/^Notice: an assistant is replying on AK's behalf\n\n/, ""), at: Date.now() }].slice(-30);
+    await saveState();
+    return { sent: true };
+  } catch (error) {
+    draft.status = "pending";
+    await saveState();
+    throw error;
+  }
 });
 app.post("/drafts/:id/discard", async (req, reply) => {
   if (!auth(req, reply)) return;

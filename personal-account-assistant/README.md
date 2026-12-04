@@ -1,60 +1,63 @@
 # AK Personal Telegram Assistant
 
-A separate Railway worker for the account owner’s explicitly authorized Telegram account. It does not modify the existing Telegram bot.
+A separate Railway worker for the account owner's explicitly authorized Telegram user account. It does not modify the existing Telegram bot.
 
 ## Safety defaults
 
-- Global pause is ON at first boot.
-- The allowlist starts empty. No chat is read or answered until the owner explicitly adds its numeric chat ID.
-- Manual approval is the default. Drafts are never sent automatically unless the owner enables auto-send for that specific chat.
-- Only incoming private messages from allowlisted chats are considered. Outgoing messages, groups, channels, and all non-allowlisted chats are ignored.
-- The first approved/sent response discloses that an assistant is replying on AK's behalf.
-- Session data is AES-256-GCM encrypted at rest on the Railway volume.
-- Chat context and corrections are stored only for the relevant allowlisted chat under /data/state.json.
-- Do not use this system for sensitive commitments, financial transfers, medical/legal advice, or deceptive impersonation.
+- The assistant starts globally paused.
+- No chats are enabled until the owner explicitly adds one.
+- Manual approval is the default; auto-send is off unless explicitly enabled for an individual chat.
+- Only incoming private messages from enabled chats are processed. Outgoing messages, groups, channels, commands, and all other chats are ignored.
+- The first sent response discloses that an assistant is replying on AK's behalf.
+- The Telegram session is encrypted at rest with AES-256-GCM on the persistent Railway volume.
+- Chat history and corrections are isolated per enabled chat and stored under `/data/state.json`.
+- Do not use this system for financial transfers, sensitive commitments, medical/legal advice, or deceptive impersonation.
 
-## Railway setup
+## Railway configuration
 
-1. Attach a persistent Railway volume to this service at `/data`.
-2. Set these service variables in Railway (never commit values to GitHub or paste them into ChatGPT):
-   - `TELEGRAM_API_ID`: API ID from my.telegram.org/apps
-   - `TELEGRAM_API_HASH`: API Hash from my.telegram.org/apps
-   - `GEMINI_API_KEY`: Google AI Studio key
-   - `ADMIN_TOKEN`: random secret of at least 32 characters
-   - `SESSION_ENCRYPTION_KEY`: 32 random bytes encoded as 64 hexadecimal characters
-   - `DATA_DIR`: `/data`
-3. Build command: `npm install`
-4. Start command: `npm start`
-5. Health check: `/health`
-6. Keep the service continuously running; do not enable sleep mode.
+Set the Railway service root directory to `/personal-account-assistant`, attach a persistent volume mounted at `/data`, and set:
 
-Generate secrets locally with:
-```bash
-openssl rand -hex 32
-openssl rand -hex 32
-```
-Use the first value as ADMIN_TOKEN and the second as SESSION_ENCRYPTION_KEY.
+- `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`: from https://my.telegram.org/apps
+- `GEMINI_API_KEY`: from Google AI Studio
+- `ADMIN_TOKEN`: a random secret of at least 32 characters
+- `SESSION_ENCRYPTION_KEY`: 32 random bytes encoded as 64 hexadecimal characters
+- `DATA_DIR`: `/data`
 
-## Owner dashboard\n\nOpen the Railway service root URL to use the mobile-friendly owner dashboard. Enter the ADMIN_TOKEN from Railway Variables; it is kept in browser session storage only. The dashboard can connect Telegram, select a contact by username, pause/resume, review and approve drafts, save chat-specific corrections, and disable a chat.\n\n## Telegram account onboarding
+Generate two separate values locally with `openssl rand -hex 32`. Use one for `ADMIN_TOKEN` and the other for `SESSION_ENCRYPTION_KEY`. Never commit secrets or paste them into chat.
 
-All admin routes require the header `x-admin-token: <ADMIN_TOKEN>`. Use HTTPS only.
+Build command: `npm install`  
+Start command: `npm start`  
+Health check: `/health`
 
-1. POST `/setup/send-code` with JSON `{"phone":"+251..."}`.
-2. POST `/setup/verify-code` with JSON `{"code":"12345"}`. If Telegram 2FA is enabled, submit `{"code":"12345","twoFactorPassword":"..."}` directly to the HTTPS service. Never share login codes or 2FA passwords in chat.
-3. The MTProto session is encrypted and saved under `/data/telegram-session.enc`.
+## Owner dashboard
+
+Open the Railway service's public HTTPS URL. Enter the `ADMIN_TOKEN` from Railway Variables. It is stored only in the current browser tab's session storage.
+
+The dashboard supports Telegram sign-in, allowlisting a contact by username, pausing/resuming, reviewing and approving drafts, viewing allowed chats, disabling a chat, clearing its saved context, and saving chat-specific corrections.
+
+## Telegram sign-in
+
+1. Enter the phone number in international format and choose **Send Telegram login code**.
+2. Enter the Telegram login code on the HTTPS dashboard.
+3. If Telegram requests 2-step verification, enter the 2FA password only in the HTTPS dashboard.
+4. The encrypted session is saved to `/data/telegram-session.enc` and restored on restart.
+
+Never share Telegram login codes, 2FA passwords, the admin token, or encryption key.
 
 ## Admin API
 
-- `GET /status`
-- `POST /pause` and `POST /resume`
-- `POST /chats/:chatId/allow` body `{"autoSend":false}` (manual approval)
-- `POST /chats/:chatId/allow` body `{"autoSend":true}` (only after testing and explicit owner choice)
-- `POST /chats/:chatId/disable`
-- `POST /chats/:chatId/correction` body `{"correction":"..." }`
-- `GET /drafts`
-- `POST /drafts/:id/send` or `POST /drafts/:id/discard`
+All routes except `GET /health` and `GET /` require `x-admin-token`.
+
+- `GET /status`, `GET /chats`, `GET /drafts`
+- `POST /setup/send-code`, `POST /setup/verify-code`
+- `POST /chats/allow-username`, `POST /chats/:chatId/allow`
+- `POST /chats/:chatId/disable`, `POST /chats/:chatId/correction`
 - `DELETE /chats/:chatId/memory`
+- `POST /pause`, `POST /resume`
+- `POST /drafts/:id/send`, `POST /drafts/:id/discard`
 
-## Limitations / next steps
+## Local checks
 
-The initial release provides an authenticated JSON admin API, not a graphical dashboard. Keep the API behind HTTPS and the long random admin token. The owner must obtain each chat ID from a trusted source and add it manually. Do not enumerate dialogs to discover chats. Run test messages in approval mode before enabling auto-send for a chat.
+Run `npm test` from this directory. The test suite covers safe initial state, persisted-state normalization, message eligibility, command filtering, and bounded deduplication history.
+
+Keep auto-send disabled until approval-mode behavior has been tested with a trusted contact.
