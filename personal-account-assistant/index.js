@@ -2,7 +2,7 @@ import Fastify from "fastify";
 import { TelegramClient } from "telegram";
 import { StringSession } from "telegram/sessions/index.js";
 import { NewMessage } from "telegram/events/index.js";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenAI } from "@google/genai";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -17,7 +17,16 @@ const API_HASH = process.env.TELEGRAM_API_HASH || "";
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "";
 const ENCRYPTION_KEY = process.env.SESSION_ENCRYPTION_KEY || "";
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
-const genAI = GEMINI_API_KEY ? new GoogleGenerativeAI(GEMINI_API_KEY) : null;
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+const genAI = GEMINI_API_KEY ? new GoogleGenAI({ apiKey: GEMINI_API_KEY }) : null;
+const diagnostics = {
+  lastIncomingAt: null,
+  lastGeminiSuccessAt: null,
+  lastDraftAt: null,
+  lastSentAt: null,
+  lastProcessingError: null,
+  lastProcessingErrorAt: null
+};
 
 const app = Fastify({ logger: { redact: ["req.headers.x-admin-token", "req.body.password", "req.body.code"] } });
 let state = createInitialState();
@@ -80,13 +89,24 @@ async function startTelegram(sessionString) {
   await client.connect();
   if (!(await client.checkAuthorization())) throw new Error("Telegram session is not authorized");
   telegram = client;
-  client.addEventHandler(onIncomingMessage, new NewMessage({}));
+  client.addEventHandler(onIncomingMessage, new NewMessage({ incoming: true }));
   return client;
+}
+async function generateGeminiText(prompt) {
+  if (!genAI) throw new Error("GEMINI_API_KEY is not configured");
+  const result = await genAI.interactions.create({
+    model: GEMINI_MODEL,
+    input: prompt,
+    store: false
+  });
+  const text = String(result.output_text || "").trim();
+  if (!text) throw new Error("Gemini returned an empty response");
+  return text.slice(0, 3500);
 }
 async function askGemini(chatId, incomingText) {
   const chat = state.chats[chatId];
-  const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-  const history = (chat.history || []).slice(-16).map(x => ({ role: x.role, parts: [{ text: x.text }] }));
+  if (!chat) throw new Error("This contact is no longer allowlisted");
+  const history = (chat.history || []).slice(-16).map(x => (x.role === "user" ? "Contact: " : "Assistant: ") + x.text);
   const corrections = (chat.corrections || []).slice(-8).join("\n");
   const prompt = [
     "You draft replies for AK's personal Telegram account. Do not claim to be AK or invent memories, actions, promises, or personal facts.",
@@ -95,25 +115,51 @@ async function askGemini(chatId, incomingText) {
     "This is an assistant replying on AK's behalf. Never conceal that fact.",
     corrections ? "Owner's corrections/preferences for THIS chat only:\n" + corrections : "",
     "Recent context from this one allowlisted chat only:",
-    ...history.map(x => (x.role === "user" ? "Contact: " : "Assistant: ") + x.text),
+    ...history,
     "New incoming message: " + incomingText,
     "Draft only the reply text. Do not include labels."
   ].filter(Boolean).join("\n\n");
-  const result = await model.generateContent(prompt);
-  return result.response.text().trim().slice(0, 3500);
+  return generateGeminiText(prompt);
+}
+function safeError(error) {
+  const message = String(error?.message || error || "Unknown error");
+  return message.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]").replace(/Bearer\\s+\\S+/gi, "Bearer [redacted]").slice(0, 500);
 }
 async function processIncomingMessage(event) {
   const msg = event.message;
-  const chatId = String(event.chatId);
+  const chatId = event.chatId == null ? "" : String(event.chatId);
   const chat = state.chats[chatId];
-  const incomingText = String(msg?.message || "").trim();
+  const incomingText = String(msg?.message || msg?.text || "").trim();
   const key = chatId + ":" + String(msg?.id);
-  if (!shouldProcessIncoming({ message: msg, isPrivate: event.isPrivate, paused: state.paused, enabled: chat?.enabled, incomingText })) return;
-  if (state.processed[key] || processingMessages.has(key)) return;
+  diagnostics.lastIncomingAt = Date.now();
+  const eligible = shouldProcessIncoming({
+    message: msg,
+    isPrivate: event.isPrivate,
+    paused: state.paused,
+    enabled: chat?.enabled,
+    incomingText
+  });
+  if (!eligible) {
+    const reason = msg?.out ? "outgoing" :
+      !event.isPrivate ? "not-private" :
+      state.paused ? "paused" :
+      !chat?.enabled ? "contact-not-allowlisted" :
+      !incomingText ? "empty-message" :
+      incomingText.startsWith("/") ? "command" : "filtered";
+    app.log.info({ chatId: chatId || "unknown", reason }, "Telegram message skipped");
+    return;
+  }
+  if (state.processed[key] || processingMessages.has(key)) {
+    app.log.debug({ chatId }, "Duplicate Telegram message ignored");
+    return;
+  }
   processingMessages.add(key);
   try {
     const draftText = await askGemini(chatId, incomingText);
-    const disclosure = chat.firstDisclosureSent ? "" : "Notice: an assistant is replying on AK's behalf.\n\n";
+    diagnostics.lastGeminiSuccessAt = Date.now();
+    diagnostics.lastProcessingError = null;
+    diagnostics.lastProcessingErrorAt = null;
+    const disclosure = chat.firstDisclosureSent ? "" : "Notice: an assistant is replying on AK's behalf.\\n\\n";
     const finalText = (disclosure + draftText).slice(0, 3900);
     const now = Date.now();
     chat.history = [...(chat.history || []), { role: "user", text: incomingText, at: now }].slice(-30);
@@ -121,13 +167,21 @@ async function processIncomingMessage(event) {
       await telegram.sendMessage(event.chatId, { message: finalText, replyTo: msg.id });
       chat.firstDisclosureSent = true;
       chat.history = [...chat.history, { role: "assistant", text: draftText, at: Date.now() }].slice(-30);
+      diagnostics.lastSentAt = Date.now();
     } else {
       const id = crypto.randomUUID();
       state.drafts[id] = { id, chatId, username: chat.username || null, messageId: msg.id, incomingText, text: finalText, createdAt: now, status: "pending" };
+      diagnostics.lastDraftAt = Date.now();
     }
     state.processed[key] = now;
     state.processed = pruneProcessed(state.processed);
     await saveState();
+    app.log.info({ chatId, mode: chat.autoSend === true ? "auto-send" : "approval", draftCreated: chat.autoSend !== true }, "Telegram message processed");
+  } catch (error) {
+    diagnostics.lastProcessingError = safeError(error);
+    diagnostics.lastProcessingErrorAt = Date.now();
+    app.log.error({ chatId, error: diagnostics.lastProcessingError }, "Telegram message processing failed");
+    throw error;
   } finally {
     processingMessages.delete(key);
   }
@@ -158,7 +212,33 @@ app.get("/chats", async (req, reply) => {
 });
 app.get("/status", async (req, reply) => {
   if (!auth(req, reply)) return;
-  return { telegramConnected: Boolean(telegram), paused: state.paused, allowlistedChats: Object.keys(state.chats).filter(id => state.chats[id].enabled), pendingDrafts: Object.values(state.drafts).filter(x => x.status === "pending").length, missingEnvironment: requireEnv() };
+  return {
+    telegramConnected: Boolean(telegram),
+    paused: state.paused,
+    allowlistedChats: Object.keys(state.chats).filter(id => state.chats[id].enabled),
+    pendingDrafts: Object.values(state.drafts).filter(x => x.status === "pending").length,
+    missingEnvironment: requireEnv(),
+    geminiModel: GEMINI_MODEL,
+    lastIncomingAt: diagnostics.lastIncomingAt,
+    lastGeminiSuccessAt: diagnostics.lastGeminiSuccessAt,
+    lastDraftAt: diagnostics.lastDraftAt,
+    lastSentAt: diagnostics.lastSentAt,
+    lastProcessingError: diagnostics.lastProcessingError,
+    lastProcessingErrorAt: diagnostics.lastProcessingErrorAt
+  };
+});
+app.post("/test-ai", async (req, reply) => {
+  if (!auth(req, reply)) return;
+  try {
+    const answer = await generateGeminiText("Reply with exactly this word: OK");
+    return { ok: true, model: GEMINI_MODEL, reply: answer };
+  } catch (error) {
+    const message = safeError(error);
+    diagnostics.lastProcessingError = message;
+    diagnostics.lastProcessingErrorAt = Date.now();
+    app.log.error({ error: message }, "Gemini connection test failed");
+    return reply.code(502).send({ ok: false, model: GEMINI_MODEL, error: message });
+  }
 });
 app.post("/setup/send-code", async (req, reply) => {
   if (!auth(req, reply)) return;
@@ -191,7 +271,7 @@ app.post("/setup/verify-code", async (req, reply) => {
   const session = pendingLogin.client.session.save();
   await fs.writeFile(SESSION_FILE, encryptSession(session), { mode: 0o600 });
   telegram = pendingLogin.client;
-  telegram.addEventHandler(onIncomingMessage, new NewMessage({}));
+  telegram.addEventHandler(onIncomingMessage, new NewMessage({ incoming: true }));
   pendingLogin = null;
   return { connected: true, message: "Telegram account connected. No chats are enabled yet." };
 });
@@ -252,6 +332,7 @@ app.post("/drafts/:id/send", async (req, reply) => {
   try {
     await telegram.sendMessage(draft.username || draft.chatId, { message: draft.text, replyTo: draft.messageId });
     draft.status = "sent";
+    diagnostics.lastSentAt = Date.now();
     chat.firstDisclosureSent = true;
     chat.history = [...(chat.history || []), { role: "assistant", text: draft.text.replace(/^Notice: an assistant is replying on AK's behalf\n\n/, ""), at: Date.now() }].slice(-30);
     await saveState();
