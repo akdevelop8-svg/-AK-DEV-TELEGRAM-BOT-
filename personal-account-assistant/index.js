@@ -25,7 +25,6 @@ const processingMessages = new Set();
 const chatQueues = new Map();
 let telegram = null;
 let pendingLogin = null;
-const lastReplyAt = new Map();
 
 function requireEnv() {
   const missing = [];
@@ -114,7 +113,7 @@ async function processIncomingMessage(event) {
   processingMessages.add(key);
   try {
     const draftText = await askGemini(chatId, incomingText);
-    const disclosure = chat.firstDisclosureSent ? "" : "Notice: an assistant is replying on AK's behalf.\\n\\n";
+    const disclosure = chat.firstDisclosureSent ? "" : "Notice: an assistant is replying on AK's behalf.\n\n";
     const finalText = (disclosure + draftText).slice(0, 3900);
     const now = Date.now();
     chat.history = [...(chat.history || []), { role: "user", text: incomingText, at: now }].slice(-30);
