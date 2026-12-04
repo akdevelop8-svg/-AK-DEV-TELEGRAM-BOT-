@@ -17,7 +17,7 @@ const API_HASH = process.env.TELEGRAM_API_HASH || "";
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "";
 const ENCRYPTION_KEY = process.env.SESSION_ENCRYPTION_KEY || "";
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
-const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+const GEMINI_MODEL = "gemini-3.8-flash";
 const genAI = GEMINI_API_KEY ? new GoogleGenAI({ apiKey: GEMINI_API_KEY }) : null;
 const diagnostics = {
   lastIncomingAt: null,
