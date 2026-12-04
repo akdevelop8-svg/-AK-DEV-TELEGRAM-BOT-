@@ -123,7 +123,7 @@ async function askGemini(chatId, incomingText) {
 }
 function safeError(error) {
   const message = String(error?.message || error || "Unknown error");
-  return message.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]").replace(/Bearer\\s+\\S+/gi, "Bearer [redacted]").slice(0, 500);
+  return message.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]").replace(/Bearer\s+\S+/gi, "Bearer [redacted]").slice(0, 500);
 }
 async function processIncomingMessage(event) {
   const msg = event.message;
@@ -159,7 +159,7 @@ async function processIncomingMessage(event) {
     diagnostics.lastGeminiSuccessAt = Date.now();
     diagnostics.lastProcessingError = null;
     diagnostics.lastProcessingErrorAt = null;
-    const disclosure = chat.firstDisclosureSent ? "" : "Notice: an assistant is replying on AK's behalf.\\n\\n";
+    const disclosure = chat.firstDisclosureSent ? "" : "Notice: an assistant is replying on AK's behalf.\n\n";
     const finalText = (disclosure + draftText).slice(0, 3900);
     const now = Date.now();
     chat.history = [...(chat.history || []), { role: "user", text: incomingText, at: now }].slice(-30);
