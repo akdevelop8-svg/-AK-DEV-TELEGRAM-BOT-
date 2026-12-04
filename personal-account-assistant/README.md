@@ -2,6 +2,10 @@
 
 A separate Railway worker for the account owner's explicitly authorized Telegram user account. It does not modify the existing Telegram bot.
 
+## AI generation
+
+The worker uses the Google Gen AI JavaScript SDK with the stable Gemini 3.8 Flash model through the Interactions API. Requests use `store: false`, so Telegram message text is not stored as a server-side Gemini interaction.
+
 ## Safety defaults
 
 - The assistant starts globally paused.
