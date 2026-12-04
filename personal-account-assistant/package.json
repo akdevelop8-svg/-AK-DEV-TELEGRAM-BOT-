@@ -12,7 +12,6 @@
   },
   "dependencies": {
     "@google/genai": "3.7.0",
-    "@google/generative-ai": "^0.24.1",
     "fastify": "^5.2.1",
     "telegram": "^2.26.22"
   }
