@@ -19,7 +19,6 @@ Set the Railway service root directory to `/personal-account-assistant`, attach 
 
 - `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`: from https://my.telegram.org/apps
 - `GEMINI_API_KEY`: from Google AI Studio
-- `GEMINI_MODEL` (optional): defaults to `gemini-3.8-flash`
 - `ADMIN_TOKEN`: a random secret of at least 32 characters
 - `SESSION_ENCRYPTION_KEY`: 32 random bytes encoded as 64 hexadecimal characters
 - `DATA_DIR`: `/data`
