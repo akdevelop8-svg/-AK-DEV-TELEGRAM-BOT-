@@ -331,6 +331,16 @@ app.post("/setup/send-code", async (req, reply) => {
     return reply.code(502).send({ error: "Telegram could not send a login code. Please wait briefly and try once more." });
   }
 });
+app.get("/setup/challenge-status", async (req, reply) => {
+  if (!auth(req, reply)) return;
+  const login = await restoreLoginChallenge();
+  return {
+    active: Boolean(login && login.expiresAt > Date.now()),
+    step: login?.step || null,
+    expiresAt: login?.expiresAt || null,
+    remainingSeconds: login ? Math.max(0, Math.ceil((login.expiresAt - Date.now()) / 1000)) : 0
+  };
+});
 app.post("/setup/verify-code", async (req, reply) => {
   if (!auth(req, reply)) return;
   const login = await restoreLoginChallenge();
@@ -371,7 +381,7 @@ app.post("/setup/verify-code", async (req, reply) => {
     return { connected: true, message: "Telegram account connected. Encrypted session saved successfully. No chats are enabled yet." };
   } catch (error) {
     const message = safeError(error);
-    app.log.warn({ error: message, step: login.step }, "Telegram login verification failed");
+    app.log.warn({ error: message, errorName: error?.constructor?.name || null, errorCode: error?.errorMessage || error?.code || null, step: login.step }, "Telegram login verification failed");
     const needsPassword = String(error?.errorMessage || "").includes("SESSION_PASSWORD_NEEDED") || error?.constructor?.name === "SessionPasswordNeededError";
     if (needsPassword) {
       login.step = "2fa";
