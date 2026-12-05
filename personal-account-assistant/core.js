@@ -60,12 +60,12 @@ export function reserveGeminiRequest(usage, now = Date.now(), dailyLimit = GEMIN
 
 export function parseRetryDelayMs(message) {
   const text = String(message || "");
-  const match = text.match(/retry in\\s+((?:\\d+h)?\\s*(?:\\d+m)?\\s*(?:\\d+(?:\\.\\d+)?s)?)/i);
+  const match = text.match(/retry in\s+((?:\d+h)?\s*(?:\d+m)?\s*(?:\d+(?:\.\d+)?s)?)/i);
   if (!match) return null;
-  const value = match[1].replace(/\\s/g, "");
-  const hours = Number(value.match(/(\\d+(?:\\.\\d+)?)h/i)?.[1] || 0);
-  const minutes = Number(value.match(/(\\d+(?:\\.\\d+)?)m/i)?.[1] || 0);
-  const seconds = Number(value.match(/(\\d+(?:\\.\\d+)?)s/i)?.[1] || 0);
+  const value = match[1].replace(/\s/g, "");
+  const hours = Number(value.match(/(\d+(?:\.\d+)?)h/i)?.[1] || 0);
+  const minutes = Number(value.match(/(\d+(?:\.\d+)?)m/i)?.[1] || 0);
+  const seconds = Number(value.match(/(\d+(?:\.\d+)?)s/i)?.[1] || 0);
   const total = ((hours * 60 + minutes) * 60 + seconds) * 1000;
   return total > 0 ? total : null;
 }
