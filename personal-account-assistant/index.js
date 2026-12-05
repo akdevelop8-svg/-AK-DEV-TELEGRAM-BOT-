@@ -37,6 +37,7 @@ const processingMessages = new Set();
 const chatQueues = new Map();
 let telegram = null;
 let pendingLogin = null;
+let sendCodeCooldownUntil = 0;
 
 function requireEnv() {
   const missing = [];
@@ -314,6 +315,8 @@ app.post("/test-ai", async (req, reply) => {
 app.post("/setup/send-code", async (req, reply) => {
   if (!auth(req, reply)) return;
   if (requireEnv().length) return reply.code(400).send({ error: "Configure required Railway variables first", missing: requireEnv() });
+  const cooldownRemaining = Math.ceil((sendCodeCooldownUntil - Date.now()) / 1000);
+  if (cooldownRemaining > 0) return reply.code(429).send({ error: `Telegram temporarily limited login-code requests. Wait ${cooldownRemaining} seconds before trying again.`, retryAfterSeconds: cooldownRemaining });
   if (pendingLogin) { try { await pendingLogin.client.disconnect(); } catch {} }
   await clearLoginChallenge();
   const phone = String(req.body?.phone || "");
@@ -324,11 +327,19 @@ app.post("/setup/send-code", async (req, reply) => {
     const sent = await client.sendCode({ apiId: API_ID, apiHash: API_HASH }, phone);
     pendingLogin = { client, phone, phoneCodeHash: sent.phoneCodeHash, session: client.session.save(), step: "code", expiresAt: Date.now() + 10 * 60 * 1000 };
     await saveLoginChallenge({ phone, phoneCodeHash: sent.phoneCodeHash, session: pendingLogin.session, step: "code", expiresAt: pendingLogin.expiresAt });
-    return { sent: true, message: "Telegram login code sent. Enter it here; the pending login is safely resumable if the worker restarts." };
+    return { sent: true, message: "Telegram accepted the login-code request. Check Telegram service notifications or SMS for the code; delivery is not independently confirmed by this app." };
   } catch (error) {
     try { await client.disconnect(); } catch {}
-    app.log.error({ error: safeError(error) }, "Telegram login code request failed");
-    return reply.code(502).send({ error: "Telegram could not send a login code. Please wait briefly and try once more." });
+    const message = safeError(error);
+    const waitMatch = message.match(/(?:A wait of\\s*)?(\\d+)\\s*seconds?\\s*(?:is required)?/i) || message.match(/FLOOD_WAIT_(\\d+)/i);
+    if (waitMatch) {
+      const retryAfterSeconds = Math.max(1, Number(waitMatch[1]));
+      sendCodeCooldownUntil = Date.now() + retryAfterSeconds * 1000;
+      app.log.warn({ retryAfterSeconds }, "Telegram rate-limited login code request");
+      return reply.code(429).send({ error: `Telegram requires a ${retryAfterSeconds}-second wait before another login-code request.`, retryAfterSeconds });
+    }
+    app.log.error({ error: message }, "Telegram login code request failed");
+    return reply.code(502).send({ error: "Telegram did not confirm the login-code request. No code-sent confirmation was recorded. Check Railway logs before retrying." });
   }
 });
 app.get("/setup/challenge-status", async (req, reply) => {
