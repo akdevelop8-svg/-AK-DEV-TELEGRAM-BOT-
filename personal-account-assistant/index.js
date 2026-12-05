@@ -331,7 +331,7 @@ app.post("/setup/send-code", async (req, reply) => {
   } catch (error) {
     try { await client.disconnect(); } catch {}
     const message = safeError(error);
-    const waitMatch = message.match(/(?:A wait of\\s*)?(\\d+)\\s*seconds?\\s*(?:is required)?/i) || message.match(/FLOOD_WAIT_(\\d+)/i);
+    const waitMatch = message.match(/(\\d+)\\s*seconds?/i) || message.match(/FLOOD_WAIT_(\\d+)/i);
     if (waitMatch) {
       const retryAfterSeconds = Math.max(1, Number(waitMatch[1]));
       sendCodeCooldownUntil = Date.now() + retryAfterSeconds * 1000;
