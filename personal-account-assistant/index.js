@@ -12,6 +12,7 @@ const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = process.env.DATA_DIR || "/data";
 const STATE_FILE = path.join(DATA_DIR, "state.json");
 const SESSION_FILE = path.join(DATA_DIR, "telegram-session.enc");
+const LOGIN_CHALLENGE_FILE = path.join(DATA_DIR, "telegram-login-challenge.enc");
 const GEMINI_USAGE_FILE = path.join(DATA_DIR, "gemini-usage.json");
 const API_ID = Number(process.env.TELEGRAM_API_ID || 0);
 const API_HASH = process.env.TELEGRAM_API_HASH || "";
@@ -81,6 +82,37 @@ function decryptSession(payload) {
 async function saveSession(client) {
   const encrypted = encryptSession(client.session.save());
   await fs.writeFile(SESSION_FILE, encrypted, { mode: 0o600 });
+}
+async function saveLoginChallenge(challenge) {
+  await fs.mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
+  const encrypted = encryptSession(JSON.stringify(challenge));
+  const tmp = LOGIN_CHALLENGE_FILE + ".tmp";
+  await fs.writeFile(tmp, encrypted, { mode: 0o600 });
+  await fs.rename(tmp, LOGIN_CHALLENGE_FILE);
+}
+async function restoreLoginChallenge() {
+  if (pendingLogin && pendingLogin.expiresAt > Date.now()) return pendingLogin;
+  try {
+    const saved = JSON.parse(decryptSession(await fs.readFile(LOGIN_CHALLENGE_FILE, "utf8")));
+    if (!saved.expiresAt || saved.expiresAt < Date.now()) {
+      await fs.unlink(LOGIN_CHALLENGE_FILE).catch(() => {});
+      pendingLogin = null;
+      return null;
+    }
+    const client = new TelegramClient(new StringSession(saved.session), API_ID, API_HASH, {
+      connectionRetries: 5, requestRetries: 2, autoReconnect: true
+    });
+    await client.connect();
+    pendingLogin = { ...saved, client };
+    return pendingLogin;
+  } catch (error) {
+    if (error.code !== "ENOENT") app.log.error({ error: safeError(error) }, "Could not restore pending Telegram login challenge");
+    return null;
+  }
+}
+async function clearLoginChallenge() {
+  pendingLogin = null;
+  await fs.unlink(LOGIN_CHALLENGE_FILE).catch(() => {});
 }
 async function startTelegram(sessionString) {
   const client = new TelegramClient(new StringSession(sessionString), API_ID, API_HASH, {
@@ -283,36 +315,71 @@ app.post("/setup/send-code", async (req, reply) => {
   if (!auth(req, reply)) return;
   if (requireEnv().length) return reply.code(400).send({ error: "Configure required Railway variables first", missing: requireEnv() });
   if (pendingLogin) { try { await pendingLogin.client.disconnect(); } catch {} }
+  await clearLoginChallenge();
   const phone = String(req.body?.phone || "");
   if (!/^\+[1-9]\d{7,14}$/.test(phone)) return reply.code(400).send({ error: "Use phone in international format, e.g. +251..." });
-  const client = new TelegramClient(new StringSession(""), API_ID, API_HASH, { connectionRetries: 3 });
-  await client.connect();
-  const sent = await client.sendCode({ apiId: API_ID, apiHash: API_HASH }, phone);
-  pendingLogin = { client, phone, phoneCodeHash: sent.phoneCodeHash, expiresAt: Date.now() + 5 * 60 * 1000 };
-  return { sent: true, message: "Telegram login code sent. Submit it to /setup/verify-code. Never share the code with anyone." };
+  const client = new TelegramClient(new StringSession(""), API_ID, API_HASH, { connectionRetries: 5, requestRetries: 2 });
+  try {
+    await client.connect();
+    const sent = await client.sendCode({ apiId: API_ID, apiHash: API_HASH }, phone);
+    pendingLogin = { client, phone, phoneCodeHash: sent.phoneCodeHash, session: client.session.save(), step: "code", expiresAt: Date.now() + 10 * 60 * 1000 };
+    await saveLoginChallenge({ phone, phoneCodeHash: sent.phoneCodeHash, session: pendingLogin.session, step: "code", expiresAt: pendingLogin.expiresAt });
+    return { sent: true, message: "Telegram login code sent. Enter it here; the pending login is safely resumable if the worker restarts." };
+  } catch (error) {
+    try { await client.disconnect(); } catch {}
+    app.log.error({ error: safeError(error) }, "Telegram login code request failed");
+    return reply.code(502).send({ error: "Telegram could not send a login code. Please wait briefly and try once more." });
+  }
 });
 app.post("/setup/verify-code", async (req, reply) => {
   if (!auth(req, reply)) return;
-  if (!pendingLogin || pendingLogin.expiresAt < Date.now()) return reply.code(400).send({ error: "Login attempt expired; request a new code." });
-  const code = String(req.body?.code || "").replace(/\s/g, "");
-  if (!/^\d{4,8}$/.test(code)) return reply.code(400).send({ error: "Invalid code format" });
-  try {
-    await pendingLogin.client.signIn({ phoneNumber: pendingLogin.phone, phoneCode: code, phoneCodeHash: pendingLogin.phoneCodeHash });
-  } catch (e) {
-    if (e.errorMessage === "SESSION_PASSWORD_NEEDED" || e.constructor?.name === "SessionPasswordNeededError") {
-      const password = String(req.body?.twoFactorPassword || "");
-      if (!password) return reply.code(202).send({ twoFactorRequired: true, message: "Submit your Telegram 2FA password in this secure Railway endpoint." });
-      await pendingLogin.client.signInWithPassword({ apiId: API_ID, apiHash: API_HASH, password: async () => password, onError: async () => {} });
-    } else {
-      return reply.code(400).send({ error: "Telegram sign-in failed. Request a new code and retry." });
-    }
+  const login = await restoreLoginChallenge();
+  if (!login) return reply.code(400).send({ error: "No active Telegram login attempt was found. Start again with Send Telegram login code." });
+  if (login.expiresAt < Date.now()) {
+    await clearLoginChallenge();
+    return reply.code(400).send({ error: "Telegram login attempt expired. Start again with Send Telegram login code." });
   }
-  const session = pendingLogin.client.session.save();
-  await fs.writeFile(SESSION_FILE, encryptSession(session), { mode: 0o600 });
-  telegram = pendingLogin.client;
-  telegram.addEventHandler(onIncomingMessage, new NewMessage({ incoming: true }));
-  pendingLogin = null;
-  return { connected: true, message: "Telegram account connected. No chats are enabled yet." };
+  const code = String(req.body?.code || "").replace(/\s/g, "");
+  if (!/^\d{4,8}$/.test(code)) return reply.code(400).send({ error: "Enter the numeric Telegram code." });
+  try {
+    if (login.step !== "2fa") {
+      try {
+        await login.client.signIn({ phoneNumber: login.phone, phoneCode: code, phoneCodeHash: login.phoneCodeHash });
+      } catch (error) {
+        const needsPassword = String(error?.errorMessage || "").includes("SESSION_PASSWORD_NEEDED") || error?.constructor?.name === "SessionPasswordNeededError";
+        if (!needsPassword) throw error;
+        login.step = "2fa";
+        login.session = login.client.session.save();
+        await saveLoginChallenge({ phone: login.phone, phoneCodeHash: login.phoneCodeHash, session: login.session, step: "2fa", expiresAt: login.expiresAt });
+        const password = String(req.body?.twoFactorPassword || "");
+        if (!password) return reply.code(202).send({ twoFactorRequired: true, message: "Telegram requires your 2-Step Verification password. Enter it and press Verify again." });
+        await login.client.signInWithPassword({ apiId: API_ID, apiHash: API_HASH, password: async () => password, onError: async () => {} });
+      }
+    } else {
+      const password = String(req.body?.twoFactorPassword || "");
+      if (!password) return reply.code(202).send({ twoFactorRequired: true, message: "Enter your Telegram 2-Step Verification password and press Verify again." });
+      await login.client.signInWithPassword({ apiId: API_ID, apiHash: API_HASH, password: async () => password, onError: async () => {} });
+    }
+    const session = login.client.session.save();
+    const tmp = SESSION_FILE + ".tmp";
+    await fs.writeFile(tmp, encryptSession(session), { mode: 0o600 });
+    await fs.rename(tmp, SESSION_FILE);
+    telegram = login.client;
+    telegram.addEventHandler(onIncomingMessage, new NewMessage({ incoming: true }));
+    await clearLoginChallenge();
+    app.log.info("Telegram personal account connected and encrypted session saved");
+    return { connected: true, message: "Telegram account connected. Encrypted session saved successfully. No chats are enabled yet." };
+  } catch (error) {
+    const message = safeError(error);
+    app.log.warn({ error: message, step: login.step }, "Telegram login verification failed");
+    const needsPassword = String(error?.errorMessage || "").includes("SESSION_PASSWORD_NEEDED") || error?.constructor?.name === "SessionPasswordNeededError";
+    if (needsPassword) {
+      login.step = "2fa";
+      await saveLoginChallenge({ phone: login.phone, phoneCodeHash: login.phoneCodeHash, session: login.client.session.save(), step: "2fa", expiresAt: login.expiresAt });
+      return reply.code(202).send({ twoFactorRequired: true, message: "Telegram requires your 2-Step Verification password. Enter it and press Verify again." });
+    }
+    return reply.code(400).send({ error: "Telegram verification did not complete. Check the code or 2-Step Verification password; if the code expired, request a new one." });
+  }
 });
 app.post("/chats/allow-username", async (req, reply) => {
   if (!auth(req, reply)) return;
