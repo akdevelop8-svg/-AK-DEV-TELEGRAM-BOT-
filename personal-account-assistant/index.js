@@ -327,7 +327,16 @@ app.post("/setup/send-code", async (req, reply) => {
     const sent = await client.sendCode({ apiId: API_ID, apiHash: API_HASH }, phone);
     pendingLogin = { client, phone, phoneCodeHash: sent.phoneCodeHash, session: client.session.save(), step: "code", expiresAt: Date.now() + 10 * 60 * 1000 };
     await saveLoginChallenge({ phone, phoneCodeHash: sent.phoneCodeHash, session: pendingLogin.session, step: "code", expiresAt: pendingLogin.expiresAt });
-    return { sent: true, message: "Telegram accepted the login-code request. Check Telegram service notifications or SMS for the code; delivery is not independently confirmed by this app." };
+    const sentCodeType = sent?.type?.className || sent?.type?.constructor?.name || "unknown";
+    const nextCodeType = sent?.nextType?.className || sent?.nextType?.constructor?.name || null;
+    app.log.info({ sentCodeType, nextCodeType, timeout: sent?.timeout ?? null }, "Telegram accepted login-code request; delivery route recorded");
+    return {
+      requestAccepted: true,
+      deliveryType: sentCodeType,
+      nextDeliveryType: nextCodeType,
+      timeoutSeconds: Number.isFinite(Number(sent?.timeout)) ? Number(sent.timeout) : null,
+      message: "Telegram accepted the request. This does not confirm that a code was delivered; see the delivery type below."
+    };
   } catch (error) {
     try { await client.disconnect(); } catch {}
     const message = safeError(error);
