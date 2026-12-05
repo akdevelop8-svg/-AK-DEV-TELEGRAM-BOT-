@@ -6,12 +6,13 @@ import { GoogleGenAI } from "@google/genai";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { createInitialState, normalizeState, shouldProcessIncoming, pruneProcessed } from "./core.js";
+import { createInitialState, normalizeState, shouldProcessIncoming, pruneProcessed, GEMINI_DAILY_SAFETY_LIMIT, normalizeGeminiUsage, reserveGeminiRequest, setGeminiCooldown } from "./core.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = process.env.DATA_DIR || "/data";
 const STATE_FILE = path.join(DATA_DIR, "state.json");
 const SESSION_FILE = path.join(DATA_DIR, "telegram-session.enc");
+const GEMINI_USAGE_FILE = path.join(DATA_DIR, "gemini-usage.json");
 const API_ID = Number(process.env.TELEGRAM_API_ID || 0);
 const API_HASH = process.env.TELEGRAM_API_HASH || "";
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "";
@@ -30,6 +31,7 @@ const diagnostics = {
 
 const app = Fastify({ logger: { redact: ["req.headers.x-admin-token", "req.body.password", "req.body.code"] } });
 let state = createInitialState();
+let geminiUsage = normalizeGeminiUsage();
 const processingMessages = new Set();
 const chatQueues = new Map();
 let telegram = null;
@@ -92,16 +94,52 @@ async function startTelegram(sessionString) {
   client.addEventHandler(onIncomingMessage, new NewMessage({ incoming: true }));
   return client;
 }
+async function saveGeminiUsage() {
+  await fs.mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
+  const tmp = GEMINI_USAGE_FILE + ".tmp";
+  await fs.writeFile(tmp, JSON.stringify(geminiUsage, null, 2), { mode: 0o600 });
+  await fs.rename(tmp, GEMINI_USAGE_FILE);
+}
+async function loadGeminiUsage() {
+  try {
+    geminiUsage = normalizeGeminiUsage(JSON.parse(await fs.readFile(GEMINI_USAGE_FILE, "utf8")));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    geminiUsage = normalizeGeminiUsage();
+    await saveGeminiUsage();
+  }
+}
 async function generateGeminiText(prompt) {
   if (!genAI) throw new Error("GEMINI_API_KEY is not configured");
-  const result = await genAI.interactions.create({
-    model: GEMINI_MODEL,
-    input: prompt,
-    store: false
-  });
-  const text = String(result.output_text || "").trim();
-  if (!text) throw new Error("Gemini returned an empty response");
-  return text.slice(0, 3500);
+  const reservation = reserveGeminiRequest(geminiUsage);
+  geminiUsage = reservation.usage;
+  await saveGeminiUsage();
+  if (!reservation.allowed) {
+    if (reservation.reason === "cooldown") {
+      const seconds = Math.max(1, Math.ceil((reservation.retryAt - Date.now()) / 1000));
+      throw new Error(`Gemini is cooling down after a rate limit. Try again in ${seconds} seconds.`);
+    }
+    throw new Error(`Gemini daily safety limit reached (${GEMINI_DAILY_SAFETY_LIMIT} requests). Usage resets at the next UTC day; no API request was sent.`);
+  }
+  try {
+    const result = await genAI.interactions.create({
+      model: GEMINI_MODEL,
+      input: prompt,
+      store: false
+    });
+    const text = String(result.output_text || "").trim();
+    if (!text) throw new Error("Gemini returned an empty response");
+    geminiUsage.lastError = null;
+    await saveGeminiUsage();
+    return text.slice(0, 3500);
+  } catch (error) {
+    const message = safeError(error);
+    if (/\\b429\\b|rate.?limit|quota/i.test(message)) {
+      geminiUsage = setGeminiCooldown(geminiUsage, message);
+      await saveGeminiUsage();
+    }
+    throw error;
+  }
 }
 async function askGemini(chatId, incomingText) {
   const chat = state.chats[chatId];
@@ -219,6 +257,7 @@ app.get("/status", async (req, reply) => {
     pendingDrafts: Object.values(state.drafts).filter(x => x.status === "pending").length,
     missingEnvironment: requireEnv(),
     geminiModel: GEMINI_MODEL,
+    geminiUsage: { requestsToday: geminiUsage.day === new Date().toISOString().slice(0, 10) ? geminiUsage.requests : 0, dailySafetyLimit: GEMINI_DAILY_SAFETY_LIMIT, dayUtc: geminiUsage.day, cooldownUntil: geminiUsage.cooldownUntil || null, lastError: geminiUsage.lastError },
     lastIncomingAt: diagnostics.lastIncomingAt,
     lastGeminiSuccessAt: diagnostics.lastGeminiSuccessAt,
     lastDraftAt: diagnostics.lastDraftAt,
@@ -360,6 +399,7 @@ app.delete("/chats/:chatId/memory", async (req, reply) => {
 });
 
 await loadState();
+await loadGeminiUsage();
 await app.listen({ host: "0.0.0.0", port: PORT });
 await bootSavedSession();
 app.log.info({ port: PORT }, "AK personal Telegram assistant API started");
