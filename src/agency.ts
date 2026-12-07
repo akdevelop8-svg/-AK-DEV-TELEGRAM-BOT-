@@ -210,7 +210,7 @@ function requestsGeneratedImage(value: string): boolean {
 }
 
 function requestsTelegramBotProject(value: string): boolean {
-  return /\b(build|create|make|develop|generate|design|code|need|want)\b.{0,100}\b(telegram\s*)?bot\b|\b(bot|telegram\s+bot)\b.{0,100}\b(build|create|make|develop|generate|design)\b|(?:telegram\s*)?bot\s+(?:for|that|with)\b|ቦት.{0,80}(?:ስራ|ፍጠር|አዘጋጅ|እንዲሰራ)/i.test(value);
+  return /\b(build|create|make|develop|generate|design|code|need|want)\b.{0,100}\b(telegram\s*)?bot\b|\b(bot|telegram\s+bot)\b.{0,100}\b(build|create|make|develop|generate|design)\b|(?:telegram\s*)?bot\s+(?:for|that|with)\b|(?:telegram\s*)?bot(?:\s*project)?[\s\S]{0,100}(?:ስራ|ፍጠር|አዘጋጅ|አድርግ|አበልጽግ)|(?:ስራ|ፍጠር|አዘጋጅ|አድርግ)[\s\S]{0,100}\b(?:telegram\s*)?bot\b|ቦት[\s\S]{0,80}(?:ስራ|ፍጠር|አዘጋጅ|እንዲሰራ)/i.test(value);
 }
 
 async function answerCustomerQuestion(
