@@ -257,7 +257,8 @@ async function generateChannelPostText(prompt: string, systemInstruction: string
     prompt,
     systemInstruction,
     maxOutputTokens: 700,
-    timeoutMs: 6500,
+    timeoutMs: 5000,
+    totalTimeoutMs: 15000,
     ...(useSearchGrounding ? { tools: [{ google_search: {} }] } : {}),
   });
 }
