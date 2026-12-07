@@ -229,13 +229,23 @@ export async function generateAssistantImage(
   const svgStart = svgText.indexOf("<svg");
   const svgEnd = svgText.lastIndexOf("</svg>");
   if (svgStart < 0 || svgEnd < svgStart) throw new Error("VECTOR_IMAGE_INVALID_SVG");
-  const svg = svgText.slice(svgStart, svgEnd + 6).trim();
+  const rawSvg = svgText.slice(svgStart, svgEnd + 6).trim();
   if (
-    svg.length > 100_000 ||
-    /<script\b|<foreignObject\b|\son[a-z]+\s*=|javascript:|@import|url\(\s*["']?(?:https?:|\/\/|data:)|(?:href|xlink:href)\s*=\s*["'](?:https?:|\/\/|data:)/i.test(svg)
+    rawSvg.length > 100_000 ||
+    /<script\b|<foreignObject\b|\son[a-z]+\s*=|javascript:|@import|url\(\s*["']?(?:https?:|\/\/|data:)|(?:href|xlink:href)\s*=\s*["'](?:https?:|\/\/|data:)/i.test(rawSvg)
   ) {
     throw new Error("VECTOR_IMAGE_UNSAFE_SVG");
   }
+  const targetWidth = aspectRatio === "16:9" ? 1600 : 1024;
+  const targetHeight = aspectRatio === "16:9" ? 900 : 1024;
+  const svg = rawSvg.replace(/<svg\b([^>]*)>/i, (_tag, attributes: string) => {
+    let rootAttributes = attributes;
+    if (!/\bwidth\s*=/.test(rootAttributes)) rootAttributes += " width=\"" + targetWidth + "\"";
+    if (!/\bheight\s*=/.test(rootAttributes)) rootAttributes += " height=\"" + targetHeight + "\"";
+    if (!/\bviewBox\s*=/.test(rootAttributes)) rootAttributes += " viewBox=\"0 0 " + targetWidth + " " + targetHeight + "\"";
+    if (!/\bxmlns\s*=/.test(rootAttributes)) rootAttributes += " xmlns=\"http://www.w3.org/2000/svg\"";
+    return "<svg" + rootAttributes + ">";
+  });
 
   const buffer = await sharp(Buffer.from(svg, "utf8"), { density: 144 })
     .png({ compressionLevel: 9 })
