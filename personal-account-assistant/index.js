@@ -315,12 +315,26 @@ app.post("/test-ai", async (req, reply) => {
 app.post("/setup/send-code", async (req, reply) => {
   if (!auth(req, reply)) return;
   if (requireEnv().length) return reply.code(400).send({ error: "Configure required Railway variables first", missing: requireEnv() });
+  const phone = String(req.body?.phone || "").trim();
+  if (!/^\\+[1-9]\\d{7,14}$/.test(phone)) return reply.code(400).send({ error: "Use phone in international format, e.g. +251..." });
+
+  // Never destroy a valid challenge just because the user pressed Send again.
+  const existingLogin = await restoreLoginChallenge();
+  if (existingLogin && existingLogin.expiresAt > Date.now()) {
+    const remainingSeconds = Math.max(0, Math.ceil((existingLogin.expiresAt - Date.now()) / 1000));
+    return reply.code(409).send({
+      error: "A Telegram login attempt is already active. Use the code from that request; do not request another one.",
+      active: true,
+      step: existingLogin.step,
+      remainingSeconds
+    });
+  }
+
   const cooldownRemaining = Math.ceil((sendCodeCooldownUntil - Date.now()) / 1000);
   if (cooldownRemaining > 0) return reply.code(429).send({ error: `Telegram temporarily limited login-code requests. Wait ${cooldownRemaining} seconds before trying again.`, retryAfterSeconds: cooldownRemaining });
+
   if (pendingLogin) { try { await pendingLogin.client.disconnect(); } catch {} }
   await clearLoginChallenge();
-  const phone = String(req.body?.phone || "");
-  if (!/^\+[1-9]\d{7,14}$/.test(phone)) return reply.code(400).send({ error: "Use phone in international format, e.g. +251..." });
   const client = new TelegramClient(new StringSession(""), API_ID, API_HASH, { connectionRetries: 5, requestRetries: 2 });
   try {
     await client.connect();
