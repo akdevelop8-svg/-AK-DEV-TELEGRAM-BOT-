@@ -646,6 +646,7 @@ export function registerAgencyFeatures(bot: any): void {
   bot.callbackQuery("menu:bot_creator", async (ctx: any) => {
     await ctx.answerCallbackQuery();
     if (!databaseReady()) return ctx.reply("AI Bot Creator needs the database connection.");
+    await ensureCustomer(ctx.from);
     await setSession(ctx.from.id, "agency_bot_creator", {});
     const language = await languageFor(ctx.from.id);
     await ctx.reply(language === "am"
@@ -655,6 +656,7 @@ export function registerAgencyFeatures(bot: any): void {
   bot.callbackQuery("menu:image_studio", async (ctx: any) => {
     await ctx.answerCallbackQuery();
     if (!databaseReady()) return ctx.reply("AI Image Studio needs the database connection.");
+    await ensureCustomer(ctx.from);
     await setSession(ctx.from.id, "agency_assistant", { mode: "image" });
     const language = await languageFor(ctx.from.id);
     await ctx.reply(language === "am"
