@@ -280,15 +280,6 @@ function formatTelegramPost(value: string): string {
   return chunks.join("").trim();
 }
 
-async function fetchOfficialLogo(): Promise<{ image: Buffer; mimeType: string }> {
-  const logoUrl = config.botLogoUrl || "https://ak-dev-telegram-bot.vercel.app/ak-develop-logo.png";
-  const response = await fetch(logoUrl, { signal: AbortSignal.timeout(5000) });
-  if (!response.ok) throw new Error("Official logo request returned HTTP " + response.status);
-  const image = Buffer.from(await response.arrayBuffer());
-  if (!image.length || image.length > 10 * 1024 * 1024) throw new Error("Official logo is empty or exceeds Telegram's photo size limit.");
-  return { image, mimeType: response.headers.get("content-type") || "image/png" };
-}
-
 export async function generateChannelPost(postsCount: number, lastTopic: string | null): Promise<GeneratedChannelPost> {
   const postType = postsCount % 3; // 0 = promotion, 1 = technology news, 2 = code
   const promotional = postType === 0;
@@ -325,61 +316,68 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     codePost = true;
   }
 
-  // Promotional posts always use the real, official brand asset—not an AI-recreated logo.
-  if (promotional) {
-    try {
-      const logo = await fetchOfficialLogo();
-      return { text, topic, image: logo.image, imageMimeType: logo.mimeType, promotional: true, codePost: false };
-    } catch (error) {
-      console.error("Official AK DEVELOP logo could not be loaded; publishing promotion as text:", safeErrorText(error));
-      return { text, topic, promotional: true, codePost: false };
-    }
-  }
-
-  // Use the same free-tier SVG vector generator as the customer Image Studio.
-  let image: Buffer | undefined;
-  let imageMimeType: string | undefined;
+  // Every channel post receives a native raster image matched to its actual content.
   const imagePrompt = [
-    "Create a premium landscape vector illustration for an AK DEVELOP Telegram channel post.",
-    `Exact subject: ${topic}.`,
-    codePostSlot
-      ? "Visualize the programming concept in a clear educational scene with abstract code-workflow elements; do not render readable fake code."
-      : "Make the main subject visually recognizable and directly relevant to the topic.",
-    "Use a clean composition, professional color palette, no watermark and no external assets.",
-  ].join(" ");
-  try {
-    const generated = await generateAssistantImage(imagePrompt, "16:9");
-    image = generated.buffer;
-    imageMimeType = generated.mimeType;
-  } catch (error) {
-    console.error("AI channel vector generation failed; publishing the text post instead:", safeErrorText(error));
+    "Create a polished 16:9 editorial image for an AK DEVELOP technology Telegram channel post.",
+    "The visual must directly match the topic and message below; do not produce a generic abstract technology background.",
+    "For promotional posts, use a premium modern software studio aesthetic with subtle blue, white and gold accents. Do not invent or imitate a logo, brand mark, or readable text.",
+    "For technology news, illustrate the actual named technology or concept without inventing brand logos or fake UI.",
+    "For coding tutorials, create a clear educational scene that visually represents the programming concept. Do not render fake code or gibberish text.",
+    "Use a clear focal subject, balanced composition, realistic lighting or refined illustration as appropriate, and no watermark.",
+    "Post category: " + (promotional ? "AK DEVELOP promotion" : technologyNews ? "technology news" : "coding tutorial"),
+    "Post headline: " + topic,
+    "Post content: " + text.slice(0, 800),
+  ].join("\\n");
+  const generated = await generateAssistantImage(imagePrompt, "16:9");
+  return {
+    text,
+    topic,
+    image: generated.buffer,
+    imageMimeType: generated.mimeType,
+    promotional,
+    codePost: codePostSlot,
+  };
+}
+export async function sendGeneratedChannelPost(chatId: number, post: GeneratedChannelPost): Promise<void> {
+  if (!post.image) throw new Error("CHANNEL_POST_IMAGE_MISSING");
+  if (!["image/png", "image/jpeg", "image/webp"].includes(String(post.imageMimeType))) {
+    throw new Error("CHANNEL_POST_IMAGE_FORMAT_UNSUPPORTED");
   }
-
-  return { text, topic, image, imageMimeType, promotional: false, codePost: codePostSlot };
+  const filename = post.imageMimeType === "image/jpeg"
+    ? "ak-develop-channel.jpg"
+    : post.imageMimeType === "image/webp"
+      ? "ak-develop-channel.webp"
+      : "ak-develop-channel.png";
+  await bot.api.sendPhoto(chatId, new InputFile(post.image, filename), {
+    caption: formatTelegramPost(post.text).slice(0, 1000),
+    parse_mode: "HTML",
+  });
 }
 
-export async function sendGeneratedChannelPost(chatId: number, post: GeneratedChannelPost): Promise<void> {
-  const formatted = formatTelegramPost(post.text);
-  if (post.image) {
-    try {
-      if (post.imageMimeType === "image/svg+xml") {
-        await bot.api.sendDocument(chatId, new InputFile(post.image, "ak-develop-channel-visual.svg"), {
-          caption: formatted.slice(0, 1000),
-          parse_mode: "HTML",
-        });
-      } else {
-        const filename = post.imageMimeType?.includes("jpeg") ? "ak-develop-channel.jpg" : "ak-develop-channel.png";
-        await bot.api.sendPhoto(chatId, new InputFile(post.image, filename), {
-          caption: formatted.slice(0, 1000),
-          parse_mode: "HTML",
-        });
-      }
-      return;
-    } catch (error) {
-      console.error("Telegram photo publishing failed; falling back to formatted text:", safeErrorText(error));
-    }
+/** Verifies the currently configured bot can actually publish to this channel. */
+export async function assertBotCanPostToChannel(chatId: number, username?: string | null): Promise<void> {
+  const me = await bot.api.getMe();
+  const botLabel = me.username ? "@" + me.username : "the configured AK DEVELOP bot";
+  let chat: any;
+  try {
+    const chatRef = username ? "@" + username.replace(/^@/, "") : chatId;
+    chat = await bot.api.getChat(chatRef);
+  } catch {
+    throw new Error("CHANNEL_ACCESS_MISSING: Add " + botLabel + " to the channel as an administrator with Post Messages permission.");
   }
-  await bot.api.sendMessage(chatId, formatted.slice(0, 3900), { parse_mode: "HTML" });
+  if (chat.type !== "channel" || Number(chat.id) !== Number(chatId)) {
+    throw new Error("CHANNEL_ID_MISMATCH: The saved channel no longer matches its public username. Remove and re-add the channel in Admin → Channel publishing.");
+  }
+  try {
+    const membership = await bot.api.getChatMember(chatId, me.id);
+    if (membership.status !== "administrator" || !("can_post_messages" in membership) || !membership.can_post_messages) {
+      throw new Error("CHANNEL_POST_PERMISSION_MISSING: Give " + botLabel + " administrator access with Post Messages permission.");
+    }
+  } catch (error) {
+    const message = safeErrorText(error);
+    if (message.startsWith("CHANNEL_POST_PERMISSION_MISSING")) throw error;
+    throw new Error("CHANNEL_ACCESS_MISSING: Telegram cannot find the configured bot in this channel. Add " + botLabel + " as an administrator with Post Messages permission, then retry.");
+  }
 }
 
 async function replyHome(ctx: any, language: Language): Promise<void> {
@@ -978,12 +976,7 @@ bot.callbackQuery(/^admin:channel_post_now:(-100\d+)$/, async (ctx) => {
     const channelId = Number(ctx.match[1]);
     const channel = (await listBotChannels()).find((item) => item.chat_id === channelId);
     if (!channel) return ctx.reply(t(language, "notFound"));
-    const me = await bot.api.getMe();
-    const membership = await bot.api.getChatMember(channelId, me.id);
-    if (membership.status !== "administrator" || !("can_post_messages" in membership) || !membership.can_post_messages) {
-      await setBotChannelEnabled(channelId, false);
-      return ctx.reply("⚠️ Posting permission is missing. The channel was paused. Restore the bot's Post Messages permission, then enable it again.");
-    }
+    await assertBotCanPostToChannel(channelId, channel.username);
     const post = await generateChannelPost(channel.posts_count, channel.last_topic);
     await sendGeneratedChannelPost(channelId, post);
     await markBotChannelPublished(channelId, post.topic, "manual");
@@ -991,7 +984,12 @@ bot.callbackQuery(/^admin:channel_post_now:(-100\d+)$/, async (ctx) => {
   } catch (error) {
     const detail = safeErrorText(error).replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]").slice(0, 300);
     console.error("Manual channel publishing failed:", detail);
-    await ctx.reply("⚠️ Publish failed.\n\nReason: " + safeText(detail));
+    const friendly = detail.startsWith("CHANNEL_ACCESS_MISSING") || detail.startsWith("CHANNEL_POST_PERMISSION_MISSING") || detail.startsWith("CHANNEL_ID_MISMATCH")
+      ? detail
+      : detail.startsWith("GEMINI_IMAGE_BILLING_REQUIRED")
+        ? "Gemini image generation requires paid billing. No channel post was sent."
+        : detail;
+    await ctx.reply("⚠️ Publish failed.\\n\\nReason: " + safeText(friendly));
   }
 });
 
