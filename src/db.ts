@@ -409,11 +409,25 @@ export async function markBotChannelPublished(
   };
 
   // Manual publishing must not move the independent daily automation schedule.
-  // Only a successful scheduled post advances next_post_at to tomorrow's run.
+  // Scheduled posts follow Ethiopia local time: 07:00, 12:00 and 19:00 (UTC+3).
   if (source === "scheduled") {
-    // Six scheduled posts per day: the Vercel cron runs every four hours.
-    const nextPostAt = new Date(now.getTime() + 4 * 60 * 60 * 1000);
-    updates.next_post_at = nextPostAt.toISOString();
+    const utcSlots = [4, 9, 16]; // 07:00, 12:00, 19:00 Africa/Addis_Ababa
+    const next = new Date(now);
+    next.setUTCMinutes(0, 0, 0);
+    let found = false;
+    for (let dayOffset = 0; dayOffset <= 1 && !found; dayOffset += 1) {
+      for (const hour of utcSlots) {
+        const candidate = new Date(next);
+        candidate.setUTCDate(next.getUTCDate() + dayOffset);
+        candidate.setUTCHours(hour, 0, 0, 0);
+        if (candidate.getTime() > now.getTime()) {
+          updates.next_post_at = candidate.toISOString();
+          found = true;
+          break;
+        }
+      }
+    }
+    if (!found) throw new Error("Could not calculate the next channel publishing slot.");
   }
 
   const { error } = await db().from("bot_channels").update(updates).eq("chat_id", chatId);
