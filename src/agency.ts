@@ -206,11 +206,11 @@ export async function generateAssistantImage(question: string, aspectRatio: "1:1
   return { buffer: Buffer.from(svg, "utf8"), mimeType: "image/svg+xml" };
 }
 function requestsGeneratedImage(value: string): boolean {
-  return /\\b(generate|create|draw|make|design|render|illustrate|paint)\\b.{0,100}\\b(image|picture|photo|illustration|artwork|logo|poster|banner|icon|thumbnail|wallpaper)\\b|\\b(image|picture|photo|illustration|artwork|logo|poster|banner|icon|thumbnail|wallpaper)\\s+(of|for)\\b|ምስል|ስዕል|ሎጎ|ፖስተር|ባነር/i.test(value);
+  return /\b(generate|create|draw|make|design|render|illustrate|paint)\b.{0,100}\b(image|picture|photo|illustration|artwork|logo|poster|banner|icon|thumbnail|wallpaper)\b|\b(image|picture|photo|illustration|artwork|logo|poster|banner|icon|thumbnail|wallpaper)\s+(of|for)\b|ምስል|ስዕል|ሎጎ|ፖስተር|ባነር/i.test(value);
 }
 
 function requestsTelegramBotProject(value: string): boolean {
-  return /\\b(build|create|make|develop|generate|design|code|need|want)\\b.{0,100}\\b(telegram\\s*)?bot\\b|\\b(bot|telegram\\s+bot)\\b.{0,100}\\b(build|create|make|develop|generate|design)\\b|(?:telegram\\s*)?bot\\s+(?:for|that|with)\\b|ቦት.{0,80}(?:ስራ|ፍጠር|አዘጋጅ|እንዲሰራ)/i.test(value);
+  return /\b(build|create|make|develop|generate|design|code|need|want)\b.{0,100}\b(telegram\s*)?bot\b|\b(bot|telegram\s+bot)\b.{0,100}\b(build|create|make|develop|generate|design)\b|(?:telegram\s*)?bot\s+(?:for|that|with)\b|ቦት.{0,80}(?:ስራ|ፍጠር|አዘጋጅ|እንዲሰራ)/i.test(value);
 }
 
 async function answerCustomerQuestion(
@@ -426,15 +426,22 @@ export function registerAgencyFeatures(bot: any): void {
       try { session = await getSession(user.id); }
       catch (error) { console.error("Agency session lookup failed:", safeErrorText(error)); }
 
-      if (!session || session.state === "idle") {
-        const inferredBotRequest = requestsTelegramBotProject(text);
-        const inferredImageRequest = requestsGeneratedImage(text);
-        const initialState = inferredBotRequest ? "agency_bot_creator" : "agency_assistant";
-        const initialPayload = inferredImageRequest && !inferredBotRequest ? { mode: "image" } : {};
+      const inferredBotRequest = requestsTelegramBotProject(text);
+      const inferredImageRequest = requestsGeneratedImage(text);
+      const shouldStartDefaultAi = !session || session.state === "idle";
+      const shouldSwitchAssistantToBot = session?.state === "agency_assistant" && inferredBotRequest;
+      const shouldSwitchAssistantToImage = session?.state === "agency_assistant"
+        && inferredImageRequest && session.payload?.mode !== "image";
+
+      if (shouldStartDefaultAi || shouldSwitchAssistantToBot || shouldSwitchAssistantToImage) {
+        const nextState = inferredBotRequest ? "agency_bot_creator" : "agency_assistant";
+        const nextPayload = nextState === "agency_assistant"
+          ? { ...(session?.state === "agency_assistant" ? session.payload : {}), ...(inferredImageRequest ? { mode: "image" } : {}) }
+          : {};
         try {
           await ensureCustomer(user);
-          await setSession(user.id, initialState, initialPayload);
-          session = { state: initialState, payload: initialPayload };
+          await setSession(user.id, nextState, nextPayload);
+          session = { state: nextState, payload: nextPayload };
         } catch (error) {
           console.error("Could not start the default AI session:", safeErrorText(error));
           await ctx.reply(language === "am"
