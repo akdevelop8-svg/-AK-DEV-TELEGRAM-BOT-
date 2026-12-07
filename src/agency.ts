@@ -426,6 +426,7 @@ export function registerAgencyFeatures(bot: any): void {
       try { session = await getSession(user.id); }
       catch (error) { console.error("Agency session lookup failed:", safeErrorText(error)); }
 
+      const routeLanguage = await languageFor(user.id);
       const inferredBotRequest = requestsTelegramBotProject(text);
       const inferredImageRequest = requestsGeneratedImage(text);
       const shouldStartDefaultAi = !session || session.state === "idle";
@@ -444,7 +445,7 @@ export function registerAgencyFeatures(bot: any): void {
           session = { state: nextState, payload: nextPayload };
         } catch (error) {
           console.error("Could not start the default AI session:", safeErrorText(error));
-          await ctx.reply(language === "am"
+          await ctx.reply(routeLanguage === "am"
             ? "የAI ውይይትን መክፈት አልተቻለም። /start በመጫን እንደገና ይጀምሩ።"
             : "I could not open the AI session. Please send /start and try again.");
           return;
