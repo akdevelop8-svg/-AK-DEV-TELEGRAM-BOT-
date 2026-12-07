@@ -475,8 +475,8 @@ export function registerAgencyFeatures(bot: any): void {
               const allowed = await consumeAiGenerationQuota(user.id, "image_generations", 3);
               if (!allowed) {
                 await ctx.reply(answer + (language === "am"
-                  ? "\\n\\n⏳ የዛሬ የምስል ማመንጨት ገደብ (3) ተጠቅመዋል።"
-                  : "\\n\\n⏳ You have reached today's image-generation limit (3)."));
+                  ? "\n\n⏳ የዛሬ የምስል ማመንጨት ገደብ (3) ተጠቅመዋል።"
+                  : "\n\n⏳ You have reached today's image-generation limit (3)."));
                 return;
               }
               quotaReserved = true;
@@ -501,7 +501,7 @@ export function registerAgencyFeatures(bot: any): void {
                 : (language === "am"
                   ? "ምስሉ አልተፈጠረም። እባክዎ ቆይተው ይሞክሩ፤ ያልተሳካ ሙከራ ኮታዎን አይበላም።"
                   : "The image could not be generated. Please try again later; failed attempts do not use your quota.");
-              await ctx.reply(answer + "\\n\\n⚠️ " + imageErrorText);
+              await ctx.reply(answer + "\n\n⚠️ " + imageErrorText);
             }
           } else {
             await ctx.reply(answer);
