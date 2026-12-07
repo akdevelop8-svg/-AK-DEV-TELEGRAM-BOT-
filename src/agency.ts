@@ -1,4 +1,5 @@
 import { InputFile } from "grammy";
+import sharp from "sharp";
 import {
   clearSession, consumeAiGenerationQuota, releaseAiGenerationQuota, createCustomerReview, databaseReady, ensureCustomer, getAdvancedAgencyStats,
  getCustomerReview, getCustomerSummary, getCustomerLanguage, getOrder,
@@ -179,22 +180,68 @@ async function generateGeminiAnswer(
 export async function generateAssistantImage(
   question: string,
   aspectRatio: "1:1" | "16:9" = "1:1",
-): Promise<{ buffer: Buffer; mimeType: string }> {
-  return generateGeminiImage({
+): Promise<{ buffer: Buffer; mimeType: string; isVectorFallback?: boolean }> {
+  if (config.geminiImagePaidEnabled) {
+    try {
+      return await generateGeminiImage({
+        apiKey: config.geminiApiKey,
+        model: config.geminiImageModel,
+        aspectRatio,
+        prompt: [
+          "Generate one high-quality, original raster image that directly follows the user's visual brief.",
+          "Preserve the requested subject, setting, number of objects, actions, composition, viewpoint, palette, style, mood and any exact wording.",
+          "Do not replace the requested subject with generic abstract art. Make the main subject recognizable and visually clear.",
+          "Use professional lighting, coherent details and a polished composition. Do not add watermarks or signatures.",
+          "If the user asks for a diagram, chart or educational illustration, make labels readable and the information visually accurate.",
+          "If the user asks for a photograph, create a photorealistic image where appropriate.",
+          "Image aspect ratio: " + aspectRatio + ".",
+          "User's exact request: " + question.slice(0, 2600),
+        ].join("\n"),
+      });
+    } catch (error) {
+      console.warn("Paid Gemini image generation unavailable; using the no-image-API vector renderer:", safeErrorText(error));
+    }
+  }
+
+  const svgText = await generateGeminiText({
     apiKey: config.geminiApiKey,
-    model: config.geminiImageModel,
-    aspectRatio,
+    preferredModel: config.geminiModel,
+    maxOutputTokens: 4200,
+    timeoutMs: 5000,
+    totalTimeoutMs: 15000,
+    systemInstruction: [
+      "You are a professional vector illustrator. Return ONLY one complete, valid SVG document.",
+      "Follow the user's requested subject, object count, setting, action, composition, viewpoint, palette, style and exact short text. Never replace the subject with generic abstract decoration.",
+      "Create a detailed, polished illustration with clear focal hierarchy, intentional shapes, balanced spacing, good contrast and a cohesive color palette.",
+      "Use a viewBox of 1024 by 1024 for square images or 1600 by 900 for landscape images.",
+      "Use only native SVG elements: svg, title, desc, defs, linearGradient, radialGradient, stop, rect, circle, ellipse, path, line, polyline, polygon, text, tspan and g.",
+      "Do not use script, foreignObject, event handlers, external URLs, external fonts, embedded data URLs, CSS imports or JavaScript.",
+      "Do not wrap the SVG in Markdown fences or add any explanation.",
+    ].join(" "),
     prompt: [
-      "Generate one high-quality, original raster image that directly follows the user's visual brief.",
-      "Preserve the requested subject, setting, number of objects, actions, composition, viewpoint, palette, style, mood and any exact wording.",
-      "Do not replace the requested subject with generic abstract art. Make the main subject recognizable and visually clear.",
-      "Use professional lighting, coherent details and a polished composition. Do not add watermarks or signatures.",
-      "If the user asks for a diagram, chart or educational illustration, make labels readable and the information visually accurate.",
-      "If the user asks for a photograph, create a photorealistic image where appropriate.",
+      "Create a polished vector illustration for this exact request:",
+      question.slice(0, 2600),
       "Image aspect ratio: " + aspectRatio + ".",
-      "User's exact request: " + question.slice(0, 2600),
+      "Make it visually informative and suitable to be displayed inline as a PNG image in Telegram.",
     ].join("\n"),
   });
+
+  const svgStart = svgText.indexOf("<svg");
+  const svgEnd = svgText.lastIndexOf("</svg>");
+  if (svgStart < 0 || svgEnd < svgStart) throw new Error("VECTOR_IMAGE_INVALID_SVG");
+  const svg = svgText.slice(svgStart, svgEnd + 6).trim();
+  if (
+    svg.length > 100_000 ||
+    /<script\b|<foreignObject\b|\son[a-z]+\s*=|javascript:|@import|url\(\s*["']?(?:https?:|\/\/|data:)|(?:href|xlink:href)\s*=\s*["'](?:https?:|\/\/|data:)/i.test(svg)
+  ) {
+    throw new Error("VECTOR_IMAGE_UNSAFE_SVG");
+  }
+
+  const buffer = await sharp(Buffer.from(svg, "utf8"), { density: 144 })
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+  if (!buffer.length || buffer.length > 9 * 1024 * 1024) throw new Error("VECTOR_IMAGE_SIZE_INVALID");
+  return { buffer, mimeType: "image/png", isVectorFallback: true };
 }
 
 function requestsGeneratedImage(value: string): boolean {
@@ -483,8 +530,11 @@ export function registerAgencyFeatures(bot: any): void {
               const imagePrompt = visual.imagePrompt || text;
               const generated = await generateAssistantImage(imagePrompt);
               const filename = generated.mimeType.includes("jpeg") ? "ak-develop-ai.jpg" : "ak-develop-ai.png";
+              const imageCaption = generated.isVectorFallback
+                ? (language === "am" ? "🎨 AI vector ምስል\n\n" : "🎨 AI vector illustration\n\n") + answer
+                : answer;
               await ctx.replyWithPhoto(new InputFile(generated.buffer, filename), {
-                caption: answer.slice(0, 900),
+                caption: imageCaption.slice(0, 900),
               });
             } catch (imageError) {
               if (quotaReserved) {
