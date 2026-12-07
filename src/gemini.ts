@@ -152,7 +152,7 @@ export async function generateGeminiImage(options: GeminiImageOptions): Promise<
         contents: [{ role: "user", parts: [{ text: options.prompt.slice(0, 3500) }] }],
         generationConfig: {
           responseModalities: ["TEXT", "IMAGE"],
-          imageConfig: { aspectRatio: options.aspectRatio },
+          imageConfig: { aspectRatio: options.aspectRatio, imageSize: "1K" },
         },
       }),
       signal: AbortSignal.timeout(30000),
