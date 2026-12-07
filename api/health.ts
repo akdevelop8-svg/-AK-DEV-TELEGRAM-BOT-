@@ -4,6 +4,8 @@ interface HealthRequest extends IncomingMessage {
   method?: string;
 }
 
+type WebhookInfo = { url?: string; pending_update_count?: number; last_error_date?: number; last_error_message?: string };
+
 type TelegramApiResult<T> = {
   ok: boolean;
   result?: T;
@@ -44,7 +46,7 @@ export default async function handler(req: HealthRequest, res: ServerResponse): 
     .map((value) => Number(value.trim()))
     .filter((value) => Number.isSafeInteger(value) && value > 0);
 
-  let webhook: { url?: string; pending_update_count?: number; last_error_date?: number; last_error_message?: string } | null = null;
+  let webhook: WebhookInfo | null = null;
   let botUsername: string | null = null;
   let webhookError: string | null = null;
 
@@ -64,7 +66,7 @@ export default async function handler(req: HealthRequest, res: ServerResponse): 
         drop_pending_updates: false,
       });
       const [info, me] = await Promise.all([
-        telegramCall<typeof webhook>(token, "getWebhookInfo"),
+        telegramCall<WebhookInfo>(token, "getWebhookInfo"),
         telegramCall<{ username?: string }>(token, "getMe"),
       ]);
       webhook = info;
