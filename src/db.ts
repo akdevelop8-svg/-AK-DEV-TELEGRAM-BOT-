@@ -14,7 +14,6 @@ export type SessionState =
   | "admin_project_create"
   | "admin_channel_add"
   | "agency_assistant"
-  | "agency_bot_creator"
   | "agency_review_comment"
   | "admin_customer_search"
   | "admin_reward_amount";
