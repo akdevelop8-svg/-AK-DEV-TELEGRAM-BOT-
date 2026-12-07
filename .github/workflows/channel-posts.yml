@@ -2,7 +2,8 @@ name: Scheduled AK DEVELOP channel posts
 
 on:
   schedule:
-    - cron: "0 */4 * * *"
+    # Ethiopia time (UTC+3): 07:00, 12:00 and 19:00
+    - cron: "0 4,9,16 * * *"
   workflow_dispatch:
 
 permissions:
