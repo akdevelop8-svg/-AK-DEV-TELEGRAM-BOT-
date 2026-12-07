@@ -375,35 +375,112 @@ app.get("/setup/challenge-status", async (req, reply) => {
     remainingSeconds: login ? Math.max(0, Math.ceil((login.expiresAt - Date.now()) / 1000)) : 0
   };
 });
+function telegramAuthFailure(error, step) {
+  const rawCode = String(error?.errorMessage || error?.code || "").toUpperCase();
+  const errorName = error?.constructor?.name || "Error";
+  if (rawCode.includes("PASSWORD_HASH_INVALID") || errorName === "PasswordHashInvalidError") {
+    return {
+      error: "Telegram rejected the 2-Step Verification password. Enter the Telegram cloud password (not an email recovery/verification code) and try again.",
+      telegramErrorCode: "PASSWORD_HASH_INVALID",
+      step: "2fa"
+    };
+  }
+  if (rawCode.includes("SRP_ID_INVALID") || rawCode.includes("SRP_PASSWORD_CHANGED")) {
+    return {
+      error: "Telegram's 2-Step Verification challenge is no longer valid. The current login attempt cannot be completed; check the pending login status before starting another attempt.",
+      telegramErrorCode: rawCode,
+      step: "2fa"
+    };
+  }
+  if (rawCode.includes("PHONE_CODE_INVALID")) {
+    return {
+      error: "Telegram rejected the login code. Check that it belongs to the latest active login request.",
+      telegramErrorCode: "PHONE_CODE_INVALID",
+      step: "code"
+    };
+  }
+  if (rawCode.includes("PHONE_CODE_EXPIRED")) {
+    return {
+      error: "The Telegram login code has expired. Check the pending login state before requesting another code.",
+      telegramErrorCode: "PHONE_CODE_EXPIRED",
+      step: "code"
+    };
+  }
+  if (rawCode.includes("PHONE_CODE_HASH_EMPTY") || rawCode.includes("PHONE_CODE_EMPTY")) {
+    return {
+      error: "The active Telegram login challenge is missing its code details. Check pending login state; do not request another code repeatedly.",
+      telegramErrorCode: rawCode,
+      step
+    };
+  }
+  return {
+    error: "Telegram verification failed. The exact Telegram error is shown below so we can diagnose it without exposing your login credentials.",
+    telegramErrorCode: rawCode || errorName,
+    step
+  };
+}
+
 app.post("/setup/verify-code", async (req, reply) => {
   if (!auth(req, reply)) return;
   const login = await restoreLoginChallenge();
-  if (!login) return reply.code(400).send({ error: "No active Telegram login attempt was found. Start again with Send Telegram login code." });
+  if (!login) return reply.code(400).send({ error: "No active Telegram login attempt was found. Check pending login before requesting another code." });
   if (login.expiresAt < Date.now()) {
     await clearLoginChallenge();
-    return reply.code(400).send({ error: "Telegram login attempt expired. Start again with Send Telegram login code." });
+    return reply.code(400).send({ error: "The saved Telegram login attempt expired. Do not repeatedly request codes; check Telegram's retry limit first." });
   }
-  const code = String(req.body?.code || "").replace(/\s/g, "");
-  if (!/^\d{4,8}$/.test(code)) return reply.code(400).send({ error: "Enter the numeric Telegram code." });
+
+  const code = String(req.body?.code || "").replace(/\\s/g, "");
+  if (login.step !== "2fa" && !/^\\d{4,8}$/.test(code)) {
+    return reply.code(400).send({ error: "Enter the numeric Telegram login code first.", step: "code" });
+  }
+
   try {
     if (login.step !== "2fa") {
       try {
-        await login.client.signIn({ phoneNumber: login.phone, phoneCode: code, phoneCodeHash: login.phoneCodeHash });
+        await login.client.signIn({
+          phoneNumber: login.phone,
+          phoneCode: code,
+          phoneCodeHash: login.phoneCodeHash
+        });
       } catch (error) {
-        const needsPassword = String(error?.errorMessage || "").includes("SESSION_PASSWORD_NEEDED") || error?.constructor?.name === "SessionPasswordNeededError";
+        const needsPassword =
+          String(error?.errorMessage || "").includes("SESSION_PASSWORD_NEEDED") ||
+          error?.constructor?.name === "SessionPasswordNeededError";
         if (!needsPassword) throw error;
+
         login.step = "2fa";
         login.session = login.client.session.save();
-        await saveLoginChallenge({ phone: login.phone, phoneCodeHash: login.phoneCodeHash, session: login.session, step: "2fa", expiresAt: login.expiresAt });
-        const password = String(req.body?.twoFactorPassword || "");
-        if (!password) return reply.code(202).send({ twoFactorRequired: true, message: "Telegram requires your 2-Step Verification password. Enter it and press Verify again." });
-        await login.client.signInWithPassword({ apiId: API_ID, apiHash: API_HASH, password: async () => password, onError: async () => {} });
+        await saveLoginChallenge({
+          phone: login.phone,
+          phoneCodeHash: login.phoneCodeHash,
+          session: login.session,
+          step: "2fa",
+          expiresAt: login.expiresAt
+        });
       }
-    } else {
-      const password = String(req.body?.twoFactorPassword || "");
-      if (!password) return reply.code(202).send({ twoFactorRequired: true, message: "Enter your Telegram 2-Step Verification password and press Verify again." });
-      await login.client.signInWithPassword({ apiId: API_ID, apiHash: API_HASH, password: async () => password, onError: async () => {} });
     }
+
+    // A 2FA retry must not require the one-time login code again.
+    if (login.step === "2fa") {
+      const password = String(req.body?.twoFactorPassword || "");
+      if (!password) {
+        return reply.code(202).send({
+          twoFactorRequired: true,
+          step: "2fa",
+          message: "Telegram accepted the login code and requires your Telegram 2-Step Verification password. Enter that password and press Verify again; the login code is no longer needed."
+        });
+      }
+      await login.client.signInWithPassword(
+        { apiId: API_ID, apiHash: API_HASH },
+        {
+          password: async () => password,
+          // GramJS retries after errors unless onError explicitly stops.
+          // Re-throw so the real Telegram error reaches this handler.
+          onError: async (error) => { throw error; }
+        }
+      );
+    }
+
     const session = login.client.session.save();
     const tmp = SESSION_FILE + ".tmp";
     await fs.writeFile(tmp, encryptSession(session), { mode: 0o600 });
@@ -412,17 +489,20 @@ app.post("/setup/verify-code", async (req, reply) => {
     telegram.addEventHandler(onIncomingMessage, new NewMessage({ incoming: true }));
     await clearLoginChallenge();
     app.log.info("Telegram personal account connected and encrypted session saved");
-    return { connected: true, message: "Telegram account connected. Encrypted session saved successfully. No chats are enabled yet." };
+    return {
+      connected: true,
+      message: "Telegram account connected. Encrypted session saved successfully. No chats are enabled yet."
+    };
   } catch (error) {
     const message = safeError(error);
-    app.log.warn({ error: message, errorName: error?.constructor?.name || null, errorCode: error?.errorMessage || error?.code || null, step: login.step }, "Telegram login verification failed");
-    const needsPassword = String(error?.errorMessage || "").includes("SESSION_PASSWORD_NEEDED") || error?.constructor?.name === "SessionPasswordNeededError";
-    if (needsPassword) {
-      login.step = "2fa";
-      await saveLoginChallenge({ phone: login.phone, phoneCodeHash: login.phoneCodeHash, session: login.client.session.save(), step: "2fa", expiresAt: login.expiresAt });
-      return reply.code(202).send({ twoFactorRequired: true, message: "Telegram requires your 2-Step Verification password. Enter it and press Verify again." });
-    }
-    return reply.code(400).send({ error: "Telegram verification did not complete. Check the code or 2-Step Verification password; if the code expired, request a new one." });
+    const failure = telegramAuthFailure(error, login.step);
+    app.log.warn({
+      error: message,
+      errorName: error?.constructor?.name || null,
+      errorCode: failure.telegramErrorCode,
+      step: login.step
+    }, "Telegram login verification failed");
+    return reply.code(400).send(failure);
   }
 });
 app.post("/chats/allow-username", async (req, reply) => {
