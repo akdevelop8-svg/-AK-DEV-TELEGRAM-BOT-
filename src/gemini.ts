@@ -173,7 +173,7 @@ export async function generateGeminiImage(options: GeminiImageOptions): Promise<
   if (!response.ok) {
     const detail = safeDetail(String(data.error?.message ?? ""));
     if (response.status === 401) throw new Error("GEMINI_API_KEY_REJECTED");
-    if (response.status === 403 || /billing|free.?tier.*not available|limit:\\s*0/i.test(detail)) {
+    if (response.status === 403 || /billing|free.?tier.*not available|limit:\s*0/i.test(detail)) {
       throw new Error("GEMINI_IMAGE_BILLING_REQUIRED: " + detail);
     }
     if (response.status === 429) throw new Error("GEMINI_IMAGE_RATE_LIMIT: " + detail);
