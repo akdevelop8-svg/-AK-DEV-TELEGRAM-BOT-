@@ -703,3 +703,16 @@ export async function consumeAiGenerationQuota(
   if (error) throw error;
   return data === true;
 }
+
+
+/** Restores one reserved daily generation when the AI operation fails before delivery. */
+export async function releaseAiGenerationQuota(
+  telegramId: number,
+  kind: "bot_builds" | "image_generations",
+): Promise<void> {
+  const { error } = await db().rpc("release_ai_generation_quota", {
+    p_telegram_id: telegramId,
+    p_kind: kind,
+  });
+  if (error) throw error;
+}
