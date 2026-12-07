@@ -203,8 +203,8 @@ function safeErrorText(error: unknown): string {
       ? String((error as { description?: unknown }).description ?? "Telegram API error")
       : String(error);
   return raw
-    .replace(/bot\\d+:[A-Za-z0-9_-]+/g, "bot[REDACTED]")
-    .replace(/(?:x-goog-api-key|authorization|api[_-]?key|token)\\s*[:=]\\s*[^\\s,;]+/gi, "secret=[REDACTED]")
+    .replace(/bot\d+:[A-Za-z0-9_-]+/g, "bot[REDACTED]")
+    .replace(/(?:x-goog-api-key|authorization|api[_-]?key|token)\s*[:=]\s*[^\s,;]+/gi, "secret=[REDACTED]")
     .slice(0, 500);
 }
 
@@ -659,16 +659,16 @@ bot.callbackQuery("menu:portfolio", async (ctx) => {
   projects.sort((a, b) => priorityOf(a) - priorityOf(b) || Number(Boolean(b.featured)) - Number(Boolean(a.featured)));
 
   if (!projects.length) {
-    const links = config.websiteUrl ? "\\n\\n🌐 Portfolio: " + config.websiteUrl : "";
-    await ctx.reply(t(language, "portfolio") + "\\n\\n" + t(language, "noPortfolio") + links, {
+    const links = config.websiteUrl ? "\n\n🌐 Portfolio: " + config.websiteUrl : "";
+    await ctx.reply(t(language, "portfolio") + "\n\n" + t(language, "noPortfolio") + links, {
       reply_markup: keyboard([{ text: "📝 ORDER", callback_data: "menu:order", style: "success" }]) as any,
     });
     return;
   }
 
   await ctx.reply(language === "am"
-    ? "🏆 AK DEVELOP • የተመረጡ ፕሮጀክቶች\\n\\nእያንዳንዱን ፕሮጀክት ከምስሉ፣ መግለጫውና Demo link ጋር ይመልከቱ።"
-    : "🏆 AK DEVELOP • SELECTED PROJECTS\\n\\nExplore each project with its cover image, summary and live demo.");
+    ? "🏆 AK DEVELOP • የተመረጡ ፕሮጀክቶች\n\nእያንዳንዱን ፕሮጀክት ከምስሉ፣ መግለጫውና Demo link ጋር ይመልከቱ።"
+    : "🏆 AK DEVELOP • SELECTED PROJECTS\n\nExplore each project with its cover image, summary and live demo.");
 
   for (const project of projects.slice(0, 12)) {
     const title = safeText(project.title).slice(0, 100);
@@ -678,7 +678,7 @@ bot.callbackQuery("menu:portfolio", async (ctx) => {
       (project.featured ? "⭐ FEATURED • " : "🚀 ") + title,
       category ? "🏷 " + category : "",
       description,
-    ].filter(Boolean).join("\\n\\n").slice(0, 1000);
+    ].filter(Boolean).join("\n\n").slice(0, 1000);
     const buttons: any[][] = [];
     if (project.demo_url) buttons.push([{ text: "🌐 Live demo", url: String(project.demo_url) }]);
     if (project.video_url) buttons.push([{ text: "🎬 Watch video", url: String(project.video_url) }]);
@@ -693,7 +693,7 @@ bot.callbackQuery("menu:portfolio", async (ctx) => {
         console.error("Portfolio cover could not be sent:", safeErrorText(photoError));
       }
     }
-    await ctx.reply(caption + (project.demo_url ? "\\n\\n🔗 " + String(project.demo_url) : ""), {
+    await ctx.reply(caption + (project.demo_url ? "\n\n🔗 " + String(project.demo_url) : ""), {
       reply_markup: replyMarkup,
     });
   }
@@ -904,7 +904,7 @@ bot.callbackQuery("admin:project_add", async (ctx) => {
   if (!isAdmin(ctx.from!.id)) return ctx.reply(t(await languageFor(ctx.from!.id), "adminOnly"));
   if (!databaseReady()) return ctx.reply(t(await languageFor(ctx.from!.id), "noDatabase"));
   await setSession(ctx.from!.id, "admin_project_create", { step: "title" });
-  await ctx.reply("➕ ADD PORTFOLIO PROJECT\\n\\nStep 1/6 — Send the project title.", {
+  await ctx.reply("➕ ADD PORTFOLIO PROJECT\n\nStep 1/6 — Send the project title.", {
     reply_markup: keyboard([{ text: "✖ Cancel", callback_data: "flow:cancel" }]) as any,
   });
 });
