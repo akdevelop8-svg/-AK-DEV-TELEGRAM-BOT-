@@ -14,6 +14,7 @@ export type SessionState =
   | "admin_project_create"
   | "admin_channel_add"
   | "agency_assistant"
+  | "agency_bot_creator"
   | "agency_review_comment"
   | "admin_customer_search"
   | "admin_reward_amount";
@@ -686,4 +687,19 @@ export async function getAdvancedAgencyStats(): Promise<{
     activeChannels: channelRows.filter((row: any) => row.enabled).length,
     channelPosts: channelRows.reduce((sum: number, row: any) => sum + Number(row.posts_count ?? 0), 0),
   };
+}
+
+
+export async function consumeAiGenerationQuota(
+  telegramId: number,
+  kind: "bot_builds" | "image_generations",
+  dailyLimit: number,
+): Promise<boolean> {
+  const { data, error } = await db().rpc("consume_ai_generation_quota", {
+    p_telegram_id: telegramId,
+    p_kind: kind,
+    p_daily_limit: dailyLimit,
+  });
+  if (error) throw error;
+  return data === true;
 }
