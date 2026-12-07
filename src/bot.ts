@@ -335,7 +335,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     "Post category: " + (promotional ? "AK DEVELOP promotion" : technologyNews ? "technology news" : "coding tutorial"),
     "Post headline: " + topic,
     "Post content: " + text.slice(0, 800),
-  ].join("\\n");
+  ].join("\n");
   const generated = await generateAssistantImage(imagePrompt, "16:9");
   return {
     text,
