@@ -1,3 +1,4 @@
+import { InputFile } from "grammy";
 import {
   clearSession, createCustomerReview, databaseReady, ensureCustomer, getAdvancedAgencyStats,
  getCustomerReview, getCustomerSummary, getCustomerLanguage, getOrder,
@@ -172,6 +173,40 @@ async function generateGeminiAnswer(
     maxOutputTokens: 1800,
     timeoutMs: 6500,
   });
+}
+
+async function generateAssistantImage(question: string): Promise<{ buffer: Buffer; mimeType: string }> {
+  if (!config.geminiApiKey) throw new Error("GEMINI_API_KEY_MISSING");
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.geminiImageModel)}:generateContent`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": config.geminiApiKey },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: [
+          "Create a polished, high-quality image based on this user's request.",
+          question.slice(0, 900),
+          "Use a clear composition, appropriate visual style and accurate details. Do not add watermarks or unwanted text."
+        ].join("\\n") }] }],
+        generationConfig: { responseModalities: ["TEXT", "IMAGE"], imageConfig: { aspectRatio: "1:1", imageSize: "1K" } },
+      }),
+      signal: AbortSignal.timeout(25000),
+    },
+  );
+  const payload = await response.json() as {
+    error?: { message?: string };
+    candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }> } }>;
+  };
+  if (!response.ok) throw new Error(payload.error?.message || `IMAGE_GENERATION_HTTP_${response.status}`);
+  const part = payload.candidates?.[0]?.content?.parts?.find((item) => item.inlineData?.data);
+  if (!part?.inlineData?.data) throw new Error("IMAGE_GENERATION_NO_IMAGE");
+  const buffer = Buffer.from(part.inlineData.data, "base64");
+  if (!buffer.length || buffer.length > 10 * 1024 * 1024) throw new Error("IMAGE_GENERATION_INVALID_SIZE");
+  return { buffer, mimeType: part.inlineData.mimeType || "image/png" };
+}
+
+function requestsGeneratedImage(value: string): boolean {
+  return /\\b(generate|create|draw|make)\\s+(an?\\s+)?(image|picture|photo|illustration|artwork)\\b|\\b(image|picture|photo)\\s+of\\b|ምስል\\s*(ፍጠር|አዘጋጅ|ሳል)|ስዕል\\s*(ፍጠር|አዘጋጅ|ሳል)/i.test(value);
 }
 
 async function answerCustomerQuestion(
@@ -403,7 +438,23 @@ export function registerAgencyFeatures(bot: any): void {
           ];
           const nextHistory = nextHistoryItems.slice(-8);
           await setSession(user.id, "agency_assistant", { history: nextHistory });
-          await ctx.reply(answer);
+          if (requestsGeneratedImage(text)) {
+            await ctx.replyWithChatAction("upload_photo").catch(() => undefined);
+            try {
+              const generated = await generateAssistantImage(text);
+              const filename = generated.mimeType.includes("jpeg") ? "ak-develop-ai.jpg" : "ak-develop-ai.png";
+              await ctx.replyWithPhoto(new InputFile(generated.buffer, filename), {
+                caption: answer.slice(0, 900),
+              });
+            } catch (imageError) {
+              console.error("AI assistant image generation failed:", safeErrorText(imageError));
+              await ctx.reply(answer + (language === "am"
+                ? "\\n\\n⚠️ የምስል ማመንጨት ለጊዜው አልተሳካም፤ ጽሑፋዊ ምላሹ ግን እዚህ አለ።"
+                : "\\n\\n⚠️ Image generation is temporarily unavailable; the text answer is above."));
+            }
+          } else {
+            await ctx.reply(answer);
+          }
         } catch (error) {
           console.error("Customer AI assistant failed:", safeErrorText(error));
           // Preserve the last customer question even when Google AI is unavailable.
