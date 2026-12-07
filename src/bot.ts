@@ -146,9 +146,15 @@ bot.use(async (ctx: any, next: () => Promise<void>) => {
       let edited = false;
       try {
         if (callbackMessage.photo?.length || callbackMessage.caption !== undefined) {
-          await ctx.api.editMessageCaption(chatId, callbackMessage.message_id, args[0], options);
+          await ctx.api.editMessageCaption(chatId, callbackMessage.message_id, {
+            ...options,
+            caption: args[0],
+          });
         } else {
-          await ctx.api.editMessageText(chatId, callbackMessage.message_id, args[0], options);
+          await ctx.api.editMessageText(chatId, callbackMessage.message_id, {
+            ...options,
+            text: args[0],
+          });
         }
         edited = true;
       } catch (error) {
