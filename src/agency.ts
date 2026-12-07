@@ -176,7 +176,7 @@ async function generateGeminiAnswer(
   });
 }
 
-async function generateAssistantImage(question: string): Promise<{ buffer: Buffer; mimeType: string }> {
+export async function generateAssistantImage(question: string, aspectRatio: "1:1" | "16:9" = "1:1"): Promise<{ buffer: Buffer; mimeType: string }> {
   if (!config.geminiApiKey) throw new Error("GEMINI_API_KEY_MISSING");
   // Use the existing text model to create a self-contained SVG illustration.
   // The configured Gemini image endpoint currently has no free-tier request quota,
@@ -189,12 +189,12 @@ async function generateAssistantImage(question: string): Promise<{ buffer: Buffe
     systemInstruction: [
       "You are an expert vector illustrator. Create one beautiful, self-contained SVG image from the user's prompt.",
       "Return ONLY raw SVG markup beginning with <svg and ending with </svg>. No Markdown fences or explanations.",
-      "Use a 1024 by 1024 viewBox, responsive width and height, accessible title, balanced composition, polished colors, gradients and clean vector shapes.",
+      `Use a ${aspectRatio === "16:9" ? "1600 by 900" : "1024 by 1024"} viewBox, responsive width and height, accessible title, balanced composition, polished colors, gradients and clean vector shapes.`,
       "Do not use script, foreignObject, event-handler attributes, external URLs, external fonts, embedded data URLs, or JavaScript.",
       "Use only safe native SVG elements such as svg, title, desc, defs, linearGradient, radialGradient, stop, rect, circle, ellipse, path, line, polyline, polygon, text, tspan and g.",
       "Render any requested short wording as legible SVG text. Keep the artwork suitable for a logo, poster, banner, icon or illustration.",
     ].join(" "),
-    prompt: "Create an original vector image for this request:\n" + question.slice(0, 900),
+    prompt: `Create an original ${aspectRatio} vector image for this request:\n` + question.slice(0, 900),
   });
   const match = generated.match(/<svg\b[\s\S]*?<\/svg>/i);
   if (!match) throw new Error("IMAGE_GENERATION_INVALID_SVG");
