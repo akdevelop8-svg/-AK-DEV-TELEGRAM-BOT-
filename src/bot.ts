@@ -639,45 +639,58 @@ bot.callbackQuery("menu:portfolio", async (ctx) => {
   const language = await languageFor(ctx.from!.id);
   let projects: any[] = [];
   if (databaseReady()) {
-    try { projects = await listPortfolio(); } catch (error) { console.error("Portfolio read failed:", safeErrorText(error)); }
+    try { projects = await listPortfolio(); }
+    catch (error) {
+      console.error("Portfolio read failed:", safeErrorText(error));
+      return ctx.reply(language === "am" ? "ፖርትፎሊዮውን መጫን አልተቻለም። እባክዎ እንደገና ይሞክሩ።" : "The portfolio could not be loaded. Please try again.");
+    }
   }
   const portfolioPriority = ["AK DEVELOP — Official Website", "Coca-Cola Platform", "Zentro"];
   const priorityOf = (project: any): number => {
     const index = portfolioPriority.indexOf(String(project.title ?? ""));
     return index === -1 ? portfolioPriority.length : index;
   };
-  projects.sort((a, b) => priorityOf(a) - priorityOf(b));
+  projects.sort((a, b) => priorityOf(a) - priorityOf(b) || Number(Boolean(b.featured)) - Number(Boolean(a.featured)));
 
   if (!projects.length) {
-    const links = config.websiteUrl ? `\\n\\n🌐 Portfolio: ${config.websiteUrl}` : "";
-    await ctx.reply(`${t(language, "portfolio")}\\n\\n${t(language, "noPortfolio")}${links}`, {
+    const links = config.websiteUrl ? "\\n\\n🌐 Portfolio: " + config.websiteUrl : "";
+    await ctx.reply(t(language, "portfolio") + "\\n\\n" + t(language, "noPortfolio") + links, {
       reply_markup: keyboard([{ text: "📝 ORDER", callback_data: "menu:order", style: "success" }]) as any,
     });
     return;
   }
-  const projectLines = projects.slice(0, 12).map((project, index) => {
-    const title = safeText(project.title).slice(0, 80);
+
+  await ctx.reply(language === "am"
+    ? "🏆 AK DEVELOP • የተመረጡ ፕሮጀክቶች\\n\\nእያንዳንዱን ፕሮጀክት ከምስሉ፣ መግለጫውና Demo link ጋር ይመልከቱ።"
+    : "🏆 AK DEVELOP • SELECTED PROJECTS\\n\\nExplore each project with its cover image, summary and live demo.");
+
+  for (const project of projects.slice(0, 12)) {
+    const title = safeText(project.title).slice(0, 100);
     const category = safeText(project.category).slice(0, 60);
-    const description = safeText(project.description).replace(/\\s+/g, " ").slice(0, 190);
-    const links = [
-      project.demo_url ? `🔗 ${String(project.demo_url).slice(0, 220)}` : "",
-      project.video_url ? `🎬 ${String(project.video_url).slice(0, 220)}` : "",
-    ].filter(Boolean).join("\\n");
-    return [`${index + 1}. 🚀 ${title}`, category ? `🏷 ${category}` : "", description, links].filter(Boolean).join("\\n");
-  });
-  const heading = language === "am"
-    ? "🏆 AK DEVELOP • የሰራናቸው ፕሮጀክቶች"
-    : "🏆 AK DEVELOP • OUR WORK";
-  const intro = language === "am"
-    ? "ከታች ያሉትን ፕሮጀክቶች በአንድ ቦታ ይመልከቱ።"
-    : "Explore our selected projects in one place.";
-  const message = [heading, intro, ...projectLines, "💬 Need something similar? Choose ORDER."].join("\\n\\n");
-  const demoButtons: Array<Array<{ text: string; url?: string; callback_data?: string; style?: "primary" | "success" | "danger" }>> = projects.slice(0, 8).filter((project) => project.demo_url).map((project) => [{
-    text: `🌐 ${safeText(project.title).slice(0, 45)}`,
-    url: String(project.demo_url),
-  }]);
-  demoButtons.push([{ text: "📝 ORDER", callback_data: "menu:order", style: "success" }]);
-  await ctx.reply(message.slice(0, 3900), { reply_markup: keyboard(...demoButtons) as any });
+    const description = safeText(project.description).replace(/\\s+/g, " ").slice(0, 450);
+    const caption = [
+      (project.featured ? "⭐ FEATURED • " : "🚀 ") + title,
+      category ? "🏷 " + category : "",
+      description,
+    ].filter(Boolean).join("\\n\\n").slice(0, 1000);
+    const buttons: any[][] = [];
+    if (project.demo_url) buttons.push([{ text: "🌐 Live demo", url: String(project.demo_url) }]);
+    if (project.video_url) buttons.push([{ text: "🎬 Watch video", url: String(project.video_url) }]);
+    buttons.push([{ text: language === "am" ? "📝 ተመሳሳይ ፕሮጀክት ይዘዙ" : "📝 Build something similar", callback_data: "menu:order", style: "success" }]);
+    const replyMarkup = keyboard(...buttons) as any;
+
+    if (project.cover_url) {
+      try {
+        await ctx.replyWithPhoto(project.cover_url, { caption, reply_markup: replyMarkup });
+        continue;
+      } catch (photoError) {
+        console.error("Portfolio cover could not be sent:", safeErrorText(photoError));
+      }
+    }
+    await ctx.reply(caption + (project.demo_url ? "\\n\\n🔗 " + String(project.demo_url) : ""), {
+      reply_markup: replyMarkup,
+    });
+  }
 });
 
 bot.callbackQuery("menu:order", async (ctx) => {
@@ -884,8 +897,10 @@ bot.callbackQuery("admin:project_add", async (ctx) => {
   await ctx.answerCallbackQuery();
   if (!isAdmin(ctx.from!.id)) return ctx.reply(t(await languageFor(ctx.from!.id), "adminOnly"));
   if (!databaseReady()) return ctx.reply(t(await languageFor(ctx.from!.id), "noDatabase"));
-  await setSession(ctx.from!.id, "admin_project_create", {});
-  await ctx.reply("Send one line in this exact format:\nTitle | Description | Category | Cover image URL or - | Demo URL or - | Video URL or -");
+  await setSession(ctx.from!.id, "admin_project_create", { step: "title" });
+  await ctx.reply("➕ ADD PORTFOLIO PROJECT\\n\\nStep 1/6 — Send the project title.", {
+    reply_markup: keyboard([{ text: "✖ Cancel", callback_data: "flow:cancel" }]) as any,
+  });
 });
 
 bot.callbackQuery("admin:channels", async (ctx) => {
@@ -1083,6 +1098,22 @@ bot.callbackQuery(/^admin:quote:([0-9a-f-]{36})$/i, async (ctx) => {
   await ctx.reply(t(language, "quotePrompt"), { reply_markup: cancelKeyboard(language) as any });
 });
 
+bot.on("message:photo", async (ctx, next) => {
+  if (!ctx.from || ctx.chat.type !== "private" || !isAdmin(ctx.from.id) || !databaseReady()) return next();
+  let session;
+  try { session = await getSession(ctx.from.id); }
+  catch (error) {
+    console.error("Portfolio cover session lookup failed:", safeErrorText(error));
+    return ctx.reply("Could not read the portfolio wizard. Please try again.");
+  }
+  if (session?.state !== "admin_project_create" || String(session.payload.step ?? "") !== "cover") return next();
+  const photo = ctx.message.photo[ctx.message.photo.length - 1];
+  if (!photo?.file_id) return ctx.reply("I could not read that photo. Please upload it again.");
+  const payload = { ...session.payload, cover_url: photo.file_id, step: "demo" };
+  await setSession(ctx.from.id, "admin_project_create", payload);
+  await ctx.reply("✅ Cover image saved. Step 5/6 — Send the live demo URL, or - if there is no public demo.");
+});
+
 bot.on("message:text", async (ctx) => {
   if (!ctx.from) return;
   const text = ctx.message.text.trim();
@@ -1146,17 +1177,70 @@ bot.on("message:text", async (ctx) => {
 
   if (session.state === "admin_project_create") {
     if (!isAdmin(ctx.from!.id)) return ctx.reply(t(language, "adminOnly"));
-    const fields = text.split("|").map((value: string) => value.trim());
-    if (fields.length < 6 || !fields[0] || !fields[1] || !fields[2]) {
-      return ctx.reply("Format error. Send: Title | Description | Category | Cover image URL or - | Demo URL or - | Video URL or -");
+    const payload = { ...session.payload };
+    const step = String(payload.step ?? "title");
+    const skip = text.trim() === "-" || /^skip$/i.test(text.trim());
+    const isHttpsUrl = (value: string) => {
+      try { return new URL(value).protocol === "https:"; }
+      catch { return false; }
+    };
+
+    if (step === "title") {
+      if (text.length < 2 || text.length > 120) return ctx.reply("Please send a project title (2–120 characters).");
+      payload.title = text.slice(0, 120);
+      payload.step = "description";
+      await setSession(ctx.from!.id, "admin_project_create", payload);
+      return ctx.reply("Step 2/6 — Send a clear project description.");
     }
-    const isValidUrl = (value: string) => value === "-" || /^https:\/\//i.test(value);
-    if (![fields[3], fields[4], fields[5]].every(isValidUrl)) return ctx.reply("Image, demo and video links must be HTTPS URLs, or -.");
-    try {
-      await createPortfolioProject({ title: fields[0].slice(0, 120), description: fields[1].slice(0, 1000), category: fields[2].slice(0, 40), cover_url: fields[3] === "-" ? null : fields[3], demo_url: fields[4] === "-" ? null : fields[4], video_url: fields[5] === "-" ? null : fields[5] });
-      await clearSession(ctx.from!.id);
-      return ctx.reply("✅ Project added and published in the portfolio.");
-    } catch (error) { console.error(safeErrorText(error)); return ctx.reply(t(language, "orderFailed")); }
+    if (step === "description") {
+      if (text.length < 10 || text.length > 1000) return ctx.reply("Please send a description between 10 and 1,000 characters.");
+      payload.description = text.slice(0, 1000);
+      payload.step = "category";
+      await setSession(ctx.from!.id, "admin_project_create", payload);
+      return ctx.reply("Step 3/6 — Send the category, for example Website, Web App, Telegram Bot or UI/UX.");
+    }
+    if (step === "category") {
+      if (text.length < 2 || text.length > 50) return ctx.reply("Please send a category (2–50 characters).");
+      payload.category = text.slice(0, 50);
+      payload.step = "cover";
+      await setSession(ctx.from!.id, "admin_project_create", payload);
+      return ctx.reply("Step 4/6 — Upload the project's cover image as a Telegram photo. It will appear on the public portfolio card. You can also send a direct HTTPS image URL.");
+    }
+    if (step === "cover") {
+      if (!isHttpsUrl(text)) return ctx.reply("Please upload a photo, send a direct HTTPS image URL, or /cancel. A cover image is required.");
+      payload.cover_url = text;
+      payload.step = "demo";
+      await setSession(ctx.from!.id, "admin_project_create", payload);
+      return ctx.reply("Step 5/6 — Send the live demo URL, or send - if there is no public demo.");
+    }
+    if (step === "demo") {
+      if (!skip && !isHttpsUrl(text)) return ctx.reply("Please send a valid HTTPS demo URL or - to skip.");
+      payload.demo_url = skip ? null : text;
+      payload.step = "video";
+      await setSession(ctx.from!.id, "admin_project_create", payload);
+      return ctx.reply("Step 6/6 — Send a project video URL, or - to skip.");
+    }
+    if (step === "video") {
+      if (!skip && !isHttpsUrl(text)) return ctx.reply("Please send a valid HTTPS video URL or - to skip.");
+      payload.video_url = skip ? null : text;
+      try {
+        await createPortfolioProject({
+          title: String(payload.title),
+          description: String(payload.description),
+          category: String(payload.category),
+          cover_url: String(payload.cover_url),
+          demo_url: payload.demo_url ? String(payload.demo_url) : null,
+          video_url: payload.video_url ? String(payload.video_url) : null,
+        });
+        await clearSession(ctx.from!.id);
+        return ctx.reply("✅ Project added and published. Open /portfolio to verify its image card and links.");
+      } catch (error) {
+        console.error("Portfolio project creation failed:", safeErrorText(error));
+        return ctx.reply(t(language, "orderFailed"));
+      }
+    }
+    await clearSession(ctx.from!.id);
+    return ctx.reply("The portfolio wizard was reset. Open Admin → Portfolio → Add project to start again.");
   }
 
   const payload = { ...session.payload };
