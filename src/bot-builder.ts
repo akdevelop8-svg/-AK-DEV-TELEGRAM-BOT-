@@ -63,10 +63,11 @@ export async function generateTelegramBotProject(prompt: string, language: "am" 
   const generated = await generateGeminiText({
     apiKey: config.geminiApiKey,
     preferredModel: config.geminiModel,
-    prompt: "Create the complete Telegram bot project requested below. Make reasonable design decisions, implement the requested features, and return only the JSON object.\n\nUSER REQUIREMENTS:\n" + prompt.slice(0, 1800),
+    prompt: "Create the complete Telegram bot project requested below. Make reasonable design decisions, implement the requested features, and return only the JSON object.\n\nUSER REQUIREMENTS:\n" + prompt.slice(0, 4500),
     systemInstruction,
-    maxOutputTokens: 6500,
-    timeoutMs: 9000,
+    maxOutputTokens: 5200,
+    timeoutMs: 8500,
+    totalTimeoutMs: 28000,
   });
   const parsed = extractJson(generated) as { projectName?: unknown };
   const files = validateFiles(parsed);
