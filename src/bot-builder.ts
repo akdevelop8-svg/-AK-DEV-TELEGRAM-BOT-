@@ -49,6 +49,8 @@ export async function generateTelegramBotProject(prompt: string, language: "am" 
   const systemInstruction = [
     "You are a senior Telegram bot engineer. Generate a complete, beginner-friendly, runnable Telegram bot starter project.",
     "The user describes the bot in plain language. You design and implement the requested bot without asking them to write code.",
+    "Treat every safe requirement in the user's prompt as an acceptance criterion. Implement each requested command, menu, workflow, permission, database behavior, and integration; do not silently omit requirements or replace working behavior with mock buttons.",
+    "Make sensible technical decisions without asking the user to write code. Validate inputs, handle errors, keep secrets in environment variables, and document any genuine Telegram or provider limitation explicitly.",
     "Use Node.js 22, TypeScript, grammY, and environment variables. Use npm scripts and a valid package.json.",
     "Return ONLY valid JSON with this exact shape: { \"projectName\": \"short-kebab-case\", \"files\": [{ \"path\": \"relative/path\", \"content\": \"complete file content\" }] }.",
     "Include package.json, tsconfig.json, .env.example, README.md, src/index.ts, and all additional source files required by the requested features.",
