@@ -189,10 +189,13 @@ export async function generateAssistantImage(question: string, aspectRatio: "1:1
     systemInstruction: [
       "You are an expert vector illustrator. Create one beautiful, self-contained SVG image from the user's prompt.",
       "Return ONLY raw SVG markup beginning with <svg and ending with </svg>. No Markdown fences or explanations.",
+      "Treat the user's prompt as the exact visual specification. Preserve every requested subject, object count, action, setting, composition, viewpoint, colors, style, mood, and exact wording. Do not omit requested details, substitute a different subject, or add unrelated decorative elements.",
+      "Give the main subject clear visual priority and make the requested scene recognizable. Use meaningful shapes and details rather than a generic gradient background with a few icons.",
       `Use a ${aspectRatio === "16:9" ? "1600 by 900" : "1024 by 1024"} viewBox, responsive width and height, accessible title, balanced composition, polished colors, gradients and clean vector shapes.`,
+      "If the user asks for a photorealistic photograph, make the closest polished vector illustration possible; do not claim it is a real photograph.",
       "Do not use script, foreignObject, event-handler attributes, external URLs, external fonts, embedded data URLs, or JavaScript.",
       "Use only safe native SVG elements such as svg, title, desc, defs, linearGradient, radialGradient, stop, rect, circle, ellipse, path, line, polyline, polygon, text, tspan and g.",
-      "Render any requested short wording as legible SVG text. Keep the artwork suitable for a logo, poster, banner, icon or illustration.",
+      "Render any requested short wording exactly as legible SVG text. Keep the artwork suitable for a logo, poster, banner, icon or illustration.",
     ].join(" "),
     prompt: `Create an original ${aspectRatio} vector image for this request:\n` + question.slice(0, 900),
   });
@@ -206,7 +209,7 @@ export async function generateAssistantImage(question: string, aspectRatio: "1:1
   return { buffer: Buffer.from(svg, "utf8"), mimeType: "image/svg+xml" };
 }
 function requestsGeneratedImage(value: string): boolean {
-  return /\b(generate|create|draw|make|design|render|illustrate|paint)\b.{0,100}\b(image|picture|photo|illustration|artwork|logo|poster|banner|icon|thumbnail|wallpaper)\b|\b(image|picture|photo|illustration|artwork|logo|poster|banner|icon|thumbnail|wallpaper)\s+(of|for)\b|ምስል|ስዕል|ሎጎ|ፖስተር|ባነር/i.test(value);
+  return /\b(generate|create|draw|make|design|render|illustrate|paint|sketch)\b.{0,100}\b(image|picture|photo|illustration|artwork|logo|poster|banner|icon|thumbnail|wallpaper|drawing|diagram)\b|\b(image|picture|photo|illustration|artwork|logo|poster|banner|icon|thumbnail|wallpaper|drawing|diagram)\s+(of|for)\b|\b(draw|paint|illustrate|sketch)\s+(?:me\s+)?(?:a|an|the|my|our)?\s+[a-z][\w\s-]{1,60}|ምስል|ስዕል|ሎጎ|ፖስተር|ባነር/i.test(value);
 }
 
 function requestsTelegramBotProject(value: string): boolean {
