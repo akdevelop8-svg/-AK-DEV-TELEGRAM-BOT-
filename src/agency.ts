@@ -1,12 +1,13 @@
 import { InputFile } from "grammy";
 import {
-  clearSession, createCustomerReview, databaseReady, ensureCustomer, getAdvancedAgencyStats,
+  clearSession, consumeAiGenerationQuota, createCustomerReview, databaseReady, ensureCustomer, getAdvancedAgencyStats,
  getCustomerReview, getCustomerSummary, getCustomerLanguage, getOrder,
   getReferralOverview, getSession, listCustomerOrders, listOrderEvents, listRecentReviews,
   listReferralRewards, recordReferral, setCustomerReviewVisibility, setReferralRewardStatus, setSession,
 } from "./db.js";
 import { config } from "./config.js";
 import { generateGeminiText } from "./gemini.js";
+import { generateTelegramBotProject } from "./bot-builder.js";
 import { getWebsitePackage, websitePackages } from "./pricing.js";
 
 function safeErrorText(error: unknown): string {
@@ -421,6 +422,42 @@ export function registerAgencyFeatures(bot: any): void {
       let session: any = null;
       try { session = await getSession(user.id); }
       catch (error) { console.error("Agency session lookup failed:", safeErrorText(error)); }
+
+      if (session?.state === "agency_bot_creator") {
+        const language = await languageFor(user.id);
+        if (text.length < 12) {
+          await ctx.reply(language === "am"
+            ? "ቦቱ ምን እንዲሰራ እንደሚፈልጉ በጥቂት ዝርዝር ይግለጹ።"
+            : "Please describe what your Telegram bot should do in a little more detail.");
+          return;
+        }
+        await ctx.replyWithChatAction("typing").catch(() => undefined);
+        try {
+          const allowed = await consumeAiGenerationQuota(user.id, "bot_builds", 1);
+          if (!allowed) {
+            await clearSession(user.id);
+            await ctx.reply(language === "am"
+              ? "⏳ የዛሬ ነፃ Bot creation ገደብዎን ጨርሰዋል። ነገ እንደገና ይሞክሩ።"
+              : "⏳ You have used today's free bot-building allowance. Please try again tomorrow.");
+            return;
+          }
+          const archive = await generateTelegramBotProject(text, language);
+          await clearSession(user.id);
+          const filename = "ak-dev-" + user.id + "-telegram-bot.zip";
+          await ctx.replyWithDocument(new InputFile(archive, filename), {
+            caption: language === "am"
+              ? "🎉 የTelegram Bot projectዎ ተዘጋጅቷል! ZIP ፋይሉን ያውርዱ፣ README.md ያንብቡ፣ BOT_TOKEN በ.env ውስጥ ያስገቡና ያስነሱት። ይህ የsource project ነው፤ በራሱ ላይ deploy አልተደረገም።"
+              : "🎉 Your Telegram bot project is ready! Download the ZIP, read README.md, add your BOT_TOKEN to .env, then run it. This is a source project; it has not been deployed for you.",
+          });
+        } catch (error) {
+          console.error("AI Telegram bot project generation failed:", safeErrorText(error));
+          await clearSession(user.id);
+          await ctx.reply(language === "am"
+            ? "ይቅርታ፣ Bot project ሲዘጋጅ ችግር ተፈጥሯል። ትንሽ ቀለል ያለ Prompt በመጠቀም እንደገና /createbot ይሞክሩ።"
+            : "Sorry, the bot project could not be generated. Try /createbot again with a simpler prompt.");
+        }
+        return;
+      }
       if (session?.state === "agency_assistant") {
         const language = await languageFor(user.id);
         const previousHistory = Array.isArray(session.payload?.history)
@@ -438,9 +475,16 @@ export function registerAgencyFeatures(bot: any): void {
           ];
           const nextHistory = nextHistoryItems.slice(-8);
           await setSession(user.id, "agency_assistant", { history: nextHistory });
-          if (requestsGeneratedImage(text)) {
+          if (requestsGeneratedImage(text) || session.payload?.mode === "image") {
             await ctx.replyWithChatAction("upload_photo").catch(() => undefined);
             try {
+              const allowed = await consumeAiGenerationQuota(user.id, "image_generations", 3);
+              if (!allowed) {
+                await ctx.reply(answer + (language === "am"
+                  ? "\\n\\n⏳ የዛሬ የምስል ማመንጨት ገደብ (3) ተጠቅመዋል።"
+                  : "\\n\\n⏳ You have reached today's image-generation limit (3)."));
+                return;
+              }
               const generated = await generateAssistantImage(text);
               const filename = generated.mimeType.includes("jpeg") ? "ak-develop-ai.jpg" : "ak-develop-ai.png";
               await ctx.replyWithPhoto(new InputFile(generated.buffer, filename), {
@@ -591,6 +635,25 @@ export function registerAgencyFeatures(bot: any): void {
       { reply_markup: markup([{ text: "📝 Request custom quote", callback_data: "order:bot", style: "success" }]) });
   });
 
+
+  bot.callbackQuery("menu:bot_creator", async (ctx: any) => {
+    await ctx.answerCallbackQuery();
+    if (!databaseReady()) return ctx.reply("AI Bot Creator needs the database connection.");
+    await setSession(ctx.from.id, "agency_bot_creator", {});
+    const language = await languageFor(ctx.from.id);
+    await ctx.reply(language === "am"
+      ? "🤖 AI TELEGRAM BOT CREATOR\\n\\nየሚፈልጉትን Bot በቀላሉ ይግለጹ። ምሳሌ፦ “ለእኔ የOnline Shopping Bot ስራ፤ products፣ cart፣ order tracking እና admin commands ይኑሩት።”\\n\\nAI የሚያዘጋጀው ZIP source project ነው። በየቀኑ 1 ነፃ project ማመንጨት ይችላሉ።"
+      : "🤖 AI TELEGRAM BOT CREATOR\\n\\nDescribe the bot you want in plain language. Example: “Build an online shopping bot with products, cart, order tracking and admin commands.”\\n\\nAI will generate a ZIP source project. You can create 1 free project per day.");
+  });
+  bot.callbackQuery("menu:image_studio", async (ctx: any) => {
+    await ctx.answerCallbackQuery();
+    if (!databaseReady()) return ctx.reply("AI Image Studio needs the database connection.");
+    await setSession(ctx.from.id, "agency_assistant", { mode: "image" });
+    const language = await languageFor(ctx.from.id);
+    await ctx.reply(language === "am"
+      ? "🎨 AI IMAGE STUDIO\\n\\nየሚፈልጉትን ምስል በPrompt ይግለጹ። ምሳሌ፦ “ዘመናዊ የCoffee Shop Logo በጥቁርና ወርቃማ ቀለም ፍጠርልኝ።”\\n\\nበቀን 3 ምስሎች ማመንጨት ይችላሉ።"
+      : "🎨 AI IMAGE STUDIO\\n\\nDescribe the image you want. Example: “Create a modern coffee shop logo in black and gold.”\\n\\nYou can generate up to 3 images per day.");
+  });
   bot.callbackQuery("menu:assistant", async (ctx: any) => {
     await ctx.answerCallbackQuery();
     const language = await languageFor(ctx.from.id);
