@@ -1,3 +1,4 @@
+import { InputFile } from "grammy";
 import {
   clearSession, consumeAiGenerationQuota, releaseAiGenerationQuota, createCustomerReview, databaseReady, ensureCustomer, getAdvancedAgencyStats,
  getCustomerReview, getCustomerSummary, getCustomerLanguage, getOrder,
