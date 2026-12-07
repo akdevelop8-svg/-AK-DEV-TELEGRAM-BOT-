@@ -253,6 +253,7 @@ export interface GeneratedChannelPost {
   topic: string;
   image?: Buffer;
   imageMimeType?: string;
+  imageIsVector?: boolean;
   promotional?: boolean;
   codePost?: boolean;
 }
@@ -342,6 +343,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     topic,
     image: generated.buffer,
     imageMimeType: generated.mimeType,
+    imageIsVector: Boolean(generated.isVectorFallback),
     promotional,
     codePost: codePostSlot,
   };
@@ -357,7 +359,7 @@ export async function sendGeneratedChannelPost(chatId: number, post: GeneratedCh
       ? "ak-develop-channel.webp"
       : "ak-develop-channel.png";
   await bot.api.sendPhoto(chatId, new InputFile(post.image, filename), {
-    caption: formatTelegramPost(post.text).slice(0, 1000),
+    caption: formatTelegramPost((post.imageIsVector ? "🎨 AI vector illustration\n\n" : "") + post.text).slice(0, 1000),
     parse_mode: "HTML",
   });
 }
