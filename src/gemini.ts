@@ -155,7 +155,7 @@ export async function generateGeminiImage(options: GeminiImageOptions): Promise<
           imageConfig: { aspectRatio: options.aspectRatio },
         },
       }),
-      signal: AbortSignal.timeout(45000),
+      signal: AbortSignal.timeout(30000),
     },
   );
 
