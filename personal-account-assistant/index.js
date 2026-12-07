@@ -429,8 +429,8 @@ app.post("/setup/verify-code", async (req, reply) => {
     return reply.code(400).send({ error: "The saved Telegram login attempt expired. Do not repeatedly request codes; check Telegram's retry limit first." });
   }
 
-  const code = String(req.body?.code || "").replace(/\\s/g, "");
-  if (login.step !== "2fa" && !/^\\d{4,8}$/.test(code)) {
+  const code = String(req.body?.code || "").replace(/\s/g, "");
+  if (login.step !== "2fa" && !/^\d{4,8}$/.test(code)) {
     return reply.code(400).send({ error: "Enter the numeric Telegram login code first.", step: "code" });
   }
 
