@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { bot, generateChannelPost, sendGeneratedChannelPost } from "../src/bot.js";
+import { assertBotCanPostToChannel, bot, generateChannelPost, sendGeneratedChannelPost } from "../src/bot.js";
 import { config } from "../src/config.js";
 import { listDueBotChannels, markBotChannelPublished, setBotChannelEnabled } from "../src/db.js";
 
@@ -29,47 +29,76 @@ export default async function handler(req: RequestWithHeaders, res: ServerRespon
       return;
     }
 
-    const referenceChannel = dueChannels[0];
-    const post = await generateChannelPost(referenceChannel.posts_count, referenceChannel.last_topic);
-    const me = await bot.api.getMe();
     let posted = 0;
     let paused = 0;
     let failed = 0;
     const results: Array<{ channel: string; status: string }> = [];
+    const publishable: typeof dueChannels = [];
 
+    // Check access before spending time or image-generation quota.
     for (const channel of dueChannels) {
       try {
-        const membership = await bot.api.getChatMember(channel.chat_id, me.id);
-        if (membership.status !== "administrator" || !("can_post_messages" in membership) || !membership.can_post_messages) {
+        await assertBotCanPostToChannel(channel.chat_id, channel.username);
+        publishable.push(channel);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        if (detail.startsWith("CHANNEL_ACCESS_MISSING") || detail.startsWith("CHANNEL_POST_PERMISSION_MISSING")) {
           await setBotChannelEnabled(channel.chat_id, false);
           paused += 1;
           results.push({ channel: channel.chat_title, status: "paused_missing_post_permission" });
-          for (const adminId of config.adminIds) {
-            try {
-              await bot.api.sendMessage(adminId, `⚠️ AK DEVELOP bot paused channel publishing for "${channel.chat_title}" because its Post Messages permission is missing. Restore the permission and re-enable the channel in /admin → Channel publishing.`);
-            } catch (notifyError) {
-              console.error("Could not notify admin about channel permission:", notifyError);
-            }
-          }
-          continue;
+        } else {
+          failed += 1;
+          results.push({ channel: channel.chat_title, status: "preflight_failed" });
         }
-
-        await sendGeneratedChannelPost(channel.chat_id, post);
-        await markBotChannelPublished(channel.chat_id, post.topic);
-        posted += 1;
-        results.push({ channel: channel.chat_title, status: "posted" });
-      } catch (error) {
-        failed += 1;
-        results.push({ channel: channel.chat_title, status: "failed" });
-        console.error(`Scheduled channel post failed for ${channel.chat_id}:`, error);
+        for (const adminId of config.adminIds) {
+          try {
+            await bot.api.sendMessage(adminId, `⚠️ AK DEVELOP could not publish to "${channel.chat_title}". ${detail.slice(0, 500)}`);
+          } catch (notifyError) {
+            console.error("Could not notify admin about channel preflight failure:", notifyError instanceof Error ? notifyError.message : "notification failed");
+          }
+        }
       }
     }
 
-    res.statusCode = 200;
+    if (publishable.length) {
+      const referenceChannel = publishable[0];
+      const post = await generateChannelPost(referenceChannel.posts_count, referenceChannel.last_topic);
+      for (const channel of publishable) {
+        try {
+          await sendGeneratedChannelPost(channel.chat_id, post);
+          await markBotChannelPublished(channel.chat_id, post.topic);
+          posted += 1;
+          results.push({ channel: channel.chat_title, status: "posted_with_image" });
+        } catch (error) {
+          failed += 1;
+          const detail = error instanceof Error ? error.message : String(error);
+          results.push({ channel: channel.chat_title, status: "failed" });
+          console.error(`Scheduled channel post failed for ${channel.chat_id}:`, detail.slice(0, 500));
+          for (const adminId of config.adminIds) {
+            try {
+              await bot.api.sendMessage(adminId, `⚠️ Scheduled post failed for "${channel.chat_title}". ${detail.slice(0, 500)}`);
+            } catch {
+              console.error("Could not notify admin about scheduled channel post failure.");
+            }
+          }
+        }
+      }
+    }
+
+    res.statusCode = failed ? 500 : 200;
     res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.end(JSON.stringify({ ok: true, processed: dueChannels.length, posted, paused, failed, topic: post.topic, results }));
+    res.end(JSON.stringify({ ok: failed === 0, processed: dueChannels.length, posted, paused, failed, results }));
+
   } catch (error) {
-    console.error("Scheduled channel publishing failed:", error);
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("Scheduled channel publishing failed:", detail.slice(0, 500));
+    for (const adminId of config.adminIds) {
+      try {
+        await bot.api.sendMessage(adminId, "⚠️ Scheduled channel publishing stopped: " + detail.slice(0, 500));
+      } catch {
+        console.error("Could not notify admin about scheduled publishing failure.");
+      }
+    }
     res.statusCode = 500;
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.end(JSON.stringify({ ok: false, error: "Channel publishing failed" }));
