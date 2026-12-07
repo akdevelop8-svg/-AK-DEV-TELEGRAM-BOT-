@@ -36,7 +36,7 @@ import {
 import { cancelKeyboard, homeKeyboard, keyboard, languageKeyboard, submitOrderKeyboard } from "./keyboards.js";
 import { t, type Language } from "./i18n.js";
 import { formatWebsitePricing, getWebsitePackage, websitePackages } from "./pricing.js";
-import { registerAgencyFeatures } from "./agency.js";
+import { generateAssistantImage, registerAgencyFeatures } from "./agency.js";
 
 export const bot = new Bot(config.botToken);
 const localLanguages = new Map<number, Language>();
@@ -331,46 +331,23 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     }
   }
 
-  // Code tutorials also receive an AI-generated visual; the code itself remains in the caption.
+  // Use the same free-tier SVG vector generator as the customer Image Studio.
   let image: Buffer | undefined;
   let imageMimeType: string | undefined;
   const imagePrompt = [
-    "Create a premium 16:9 landscape editorial photograph or realistic technology illustration for an AK DEVELOP Telegram post.",
+    "Create a premium landscape vector illustration for an AK DEVELOP Telegram channel post.",
     `Exact subject: ${topic}.`,
     codePostSlot
-      ? "Visualize the programming concept in a clear, elegant educational scene with a laptop or abstract code-workflow elements; do not render readable text or fake code."
-      : "Make the main subject visually recognizable and directly relevant to the topic. If it is about a smartphone, show a realistic modern smartphone; if about a laptop, show a laptop; if about a technology concept, show a clear visual explanation.",
-    "Professional editorial photography, clean composition, accurate-looking hardware, natural lighting, no text, no letters, no numbers, no logos and no watermark.",
+      ? "Visualize the programming concept in a clear educational scene with abstract code-workflow elements; do not render readable fake code."
+      : "Make the main subject visually recognizable and directly relevant to the topic.",
+    "Use a clean composition, professional color palette, no watermark and no external assets.",
   ].join(" ");
   try {
-    const imageResponse = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.geminiImageModel)}:generateContent`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": config.geminiApiKey },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: imagePrompt }] }],
-          generationConfig: {
-            responseModalities: ["TEXT", "IMAGE"],
-            imageConfig: { aspectRatio: "16:9", imageSize: "1K" },
-          },
-        }),
-        signal: AbortSignal.timeout(8000),
-      },
-    );
-    const imageData = await imageResponse.json() as {
-      error?: { message?: string };
-      candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }> } }>;
-    };
-    if (!imageResponse.ok) throw new Error(imageData.error?.message || `Image model returned HTTP ${imageResponse.status}`);
-    const imagePart = imageData.candidates?.[0]?.content?.parts?.find((part) => part.inlineData?.data);
-    const base64 = imagePart?.inlineData?.data;
-    if (!base64) throw new Error("Image model returned no image data.");
-    image = Buffer.from(base64, "base64");
-    imageMimeType = imagePart?.inlineData?.mimeType || "image/png";
-    if (!image.length || image.length > 10 * 1024 * 1024) throw new Error("Generated image was empty or exceeded Telegram's photo size limit.");
+    const generated = await generateAssistantImage(imagePrompt, "16:9");
+    image = generated.buffer;
+    imageMimeType = generated.mimeType;
   } catch (error) {
-    console.error("AI channel image generation failed; publishing the text post instead:", safeErrorText(error));
+    console.error("AI channel vector generation failed; publishing the text post instead:", safeErrorText(error));
   }
 
   return { text, topic, image, imageMimeType, promotional: false, codePost: codePostSlot };
@@ -380,11 +357,18 @@ export async function sendGeneratedChannelPost(chatId: number, post: GeneratedCh
   const formatted = formatTelegramPost(post.text);
   if (post.image) {
     try {
-      const filename = post.imageMimeType?.includes("jpeg") ? "ak-develop-channel.jpg" : "ak-develop-channel.png";
-      await bot.api.sendPhoto(chatId, new InputFile(post.image, filename), {
-        caption: formatted.slice(0, 1000),
-        parse_mode: "HTML",
-      });
+      if (post.imageMimeType === "image/svg+xml") {
+        await bot.api.sendDocument(chatId, new InputFile(post.image, "ak-develop-channel-visual.svg"), {
+          caption: formatted.slice(0, 1000),
+          parse_mode: "HTML",
+        });
+      } else {
+        const filename = post.imageMimeType?.includes("jpeg") ? "ak-develop-channel.jpg" : "ak-develop-channel.png";
+        await bot.api.sendPhoto(chatId, new InputFile(post.image, filename), {
+          caption: formatted.slice(0, 1000),
+          parse_mode: "HTML",
+        });
+      }
       return;
     } catch (error) {
       console.error("Telegram photo publishing failed; falling back to formatted text:", safeErrorText(error));
