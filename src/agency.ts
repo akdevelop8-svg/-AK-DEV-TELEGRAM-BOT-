@@ -207,7 +207,7 @@ async function generateAssistantImage(question: string): Promise<{ buffer: Buffe
 }
 
 function requestsGeneratedImage(value: string): boolean {
-  return /\\b(generate|create|draw|make)\\s+(an?\\s+)?(image|picture|photo|illustration|artwork)\\b|\\b(image|picture|photo)\\s+of\\b|ምስል\\s*(ፍጠር|አዘጋጅ|ሳል)|ስዕል\\s*(ፍጠር|አዘጋጅ|ሳል)/i.test(value);
+  return /\b(generate|create|draw|make)\s+(an?\s+)?(image|picture|photo|illustration|artwork)\b|\b(image|picture|photo)\s+of\b|ምስል\s*(ፍጠር|አዘጋጅ|ሳል)|ስዕል\s*(ፍጠር|አዘጋጅ|ሳል)/i.test(value);
 }
 
 async function answerCustomerQuestion(
