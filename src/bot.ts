@@ -45,8 +45,29 @@ const localLanguages = new Map<number, Language>();
 // but is deliberately omitted from every public command list.
 const publicCommands = [
   { command: "start", description: "Open the AK DEVELOP menu" },
-  { command: "help", description: "How to use this bot" },
-  { command: "orders", description: "Track your project orders" },
+  { command: "help", description: "Help and frequently asked questions" },
+  { command: "order", description: "Start a new project order" },
+  { command: "portfolio", description: "Explore our work" },
+  { command: "services", description: "Browse our services" },
+  { command: "pricing", description: "View website packages and pricing" },
+  { command: "website", description: "Website development service" },
+  { command: "telegrambot", description: "Telegram bot development service" },
+  { command: "assistant", description: "Chat with the AI assistant" },
+  { command: "language", description: "Change your language" },
+  { command: "contact", description: "Contact AK DEVELOP" },
+  { command: "support", description: "Get customer support" },
+  { command: "referrals", description: "Referral information" },
+  { command: "cancel", description: "Cancel the current step" },
+  { command: "faq", description: "Frequently asked questions" },
+  { command: "about", description: "About AK DEVELOP" },
+  { command: "packages", description: "View available packages" },
+  { command: "quote", description: "Request a project quote" },
+  { command: "estimate", description: "Estimate a project" },
+  { command: "reviews", description: "Customer review information" },
+  { command: "updates", description: "View portfolio updates" },
+  { command: "home", description: "Return to the main menu" },
+  { command: "myid", description: "Show your Telegram ID" },
+  { command: "status", description: "View your order status" },
 ];
 void Promise.all([
   bot.api.setMyCommands(publicCommands, { scope: { type: "default" } }),
@@ -301,15 +322,15 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     }
   }
 
-  // Keep code samples clean and readable in Telegram's native monospace code block.
-  if (codePostSlot) return { text, topic, codePost: true };
-
+  // Code tutorials also receive an AI-generated visual; the code itself remains in the caption.
   let image: Buffer | undefined;
   let imageMimeType: string | undefined;
   const imagePrompt = [
-    "Create a premium 16:9 landscape editorial photograph or realistic technology illustration for a technology education Telegram post.",
+    "Create a premium 16:9 landscape editorial photograph or realistic technology illustration for an AK DEVELOP Telegram post.",
     `Exact subject: ${topic}.`,
-    "Make the main subject visually recognizable and directly relevant to the topic. If it is about a smartphone, show a realistic modern smartphone; if about a laptop, show a laptop; if about a technology concept, show a clear visual explanation.",
+    codePostSlot
+      ? "Visualize the programming concept in a clear, elegant educational scene with a laptop or abstract code-workflow elements; do not render readable text or fake code."
+      : "Make the main subject visually recognizable and directly relevant to the topic. If it is about a smartphone, show a realistic modern smartphone; if about a laptop, show a laptop; if about a technology concept, show a clear visual explanation.",
     "Professional editorial photography, clean composition, accurate-looking hardware, natural lighting, no text, no letters, no numbers, no logos and no watermark.",
   ].join(" ");
   try {
@@ -343,7 +364,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     console.error("AI channel image generation failed; publishing the text post instead:", safeErrorText(error));
   }
 
-  return { text, topic, image, imageMimeType, promotional: false, codePost: false };
+  return { text, topic, image, imageMimeType, promotional: false, codePost: codePostSlot };
 }
 
 export async function sendGeneratedChannelPost(chatId: number, post: GeneratedChannelPost): Promise<void> {
@@ -530,6 +551,35 @@ bot.command("help", async (ctx) => {
   if (!ctx.from) return;
   const language = await languageFor(ctx.from!.id);
   await ctx.reply(t(language, "help"));
+});
+
+const commandShortcut = async (ctx: any, label: string, callbackData: string): Promise<void> => {
+  await ctx.reply(label, { reply_markup: keyboard([{ text: "➡ Open", callback_data: callbackData, style: "success" }]) as any });
+};
+
+bot.command("order", async (ctx) => commandShortcut(ctx, "📝 Start a new AK DEVELOP project order.", "menu:order"));
+bot.command("portfolio", async (ctx) => commandShortcut(ctx, "🏆 Explore selected AK DEVELOP projects.", "menu:portfolio"));
+bot.command("services", async (ctx) => showServices(ctx, await languageFor(ctx.from!.id)));
+bot.command("website", async (ctx) => showService(ctx, await languageFor(ctx.from!.id), "website"));
+bot.command("telegrambot", async (ctx) => showService(ctx, await languageFor(ctx.from!.id), "bot"));
+bot.command("assistant", async (ctx) => commandShortcut(ctx, "🤖 Start a conversation with AK DEVELOP AI Assistant.", "menu:assistant"));
+bot.command("contact", async (ctx) => commandShortcut(ctx, "📞 Contact AK DEVELOP.", "menu:contact"));
+bot.command("support", async (ctx) => commandShortcut(ctx, "💬 Open AK DEVELOP support.", "menu:contact"));
+bot.command("referrals", async (ctx) => commandShortcut(ctx, "🎁 Open your referral dashboard.", "menu:referrals"));
+bot.command("faq", async (ctx) => ctx.reply(t(await languageFor(ctx.from!.id), "help")));
+bot.command("about", async (ctx) => ctx.reply("✨ AK DEVELOP™\\nWe build. We improve. We grow.\\n\\n🌐 Websites and web applications\\n🤖 Telegram bots and business automation\\n\\n🌍 " + config.websiteUrl));
+bot.command("packages", async (ctx) => sendWebsitePricing(ctx, await languageFor(ctx.from!.id)));
+bot.command("quote", async (ctx) => commandShortcut(ctx, "🧾 Tell us about your project to request a tailored quote.", "menu:order"));
+bot.command("estimate", async (ctx) => commandShortcut(ctx, "🧮 Choose a website package or request a custom bot estimate.", "menu:estimate"));
+bot.command("reviews", async (ctx) => ctx.reply("⭐ Customer reviews are collected after an order is marked completed. Start or track a project from the main menu.", { reply_markup: keyboard([{ text: "📦 My project status", callback_data: "menu:orders" }]) as any }));
+bot.command("updates", async (ctx) => commandShortcut(ctx, "🚀 Explore our latest portfolio updates.", "menu:portfolio"));
+bot.command("home", async (ctx) => replyHome(ctx, await languageFor(ctx.from!.id)));
+bot.command("status", async (ctx) => commandShortcut(ctx, "📦 Open your project order status.", "menu:orders"));
+bot.command("cancel", async (ctx) => {
+  if (databaseReady() && ctx.from) {
+    try { await clearSession(ctx.from.id); } catch (error) { console.error("Cancel command failed:", safeErrorText(error)); }
+  }
+  await ctx.reply(t(await languageFor(ctx.from!.id), "cancelled"));
 });
 
 bot.command("language", async (ctx) => {
