@@ -378,7 +378,7 @@ async function generateAssistantImage(question: string): Promise<{ buffer: Buffe
   if (!match) throw new Error("IMAGE_GENERATION_INVALID_SVG");
   const svg = match[0].trim();
   if (Buffer.byteLength(svg, "utf8") > 90000
-    || /<\s*(script|foreignObject)\b|\bon[a-z]+\s*=|javascript:|https?:\/\//i.test(svg)) {
+    || /<\s*(script|foreignObject)\b|\bon[a-z]+\s*=|javascript:|href\s*=\s*["'](?:https?:|\/\/|data:)|url\(\s*["']?(?:https?:|\/\/)/i.test(svg)) {
     throw new Error("IMAGE_GENERATION_UNSAFE_SVG");
   }
   return { buffer: Buffer.from(svg, "utf8"), mimeType: "image/svg+xml" };
