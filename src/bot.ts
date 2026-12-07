@@ -179,6 +179,13 @@ bot.use(async (ctx: any, next: () => Promise<void>) => {
       return remember(await originalReplyWithPhoto(...args));
     };
   }
+  if (typeof ctx.replyWithDocument === "function") {
+    const originalReplyWithDocument = ctx.replyWithDocument.bind(ctx);
+    ctx.replyWithDocument = async (...args: any[]) => {
+      if (args.length > 1) args[1] = normalizeButtonStyles(args[1]);
+      return remember(await originalReplyWithDocument(...args));
+    };
+  }
   await next();
 });
 
