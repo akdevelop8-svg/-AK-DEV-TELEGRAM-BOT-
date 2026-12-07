@@ -1114,7 +1114,7 @@ bot.on("message:text", async (ctx) => {
       }
       await addBotChannel(channel.id, channel.title, "username" in channel ? channel.username ?? null : null);
       await clearSession(ctx.from!.id);
-      return ctx.reply(`✅ ${safeText(channel.title)} is authorized. The bot can now publish 6 AI-created posts per day: 2 AK DEVELOP promotions, 2 technology news updates and 2 coding tutorials. Use the Channel publishing panel to pause, remove or publish now.`);
+      return ctx.reply(`✅ ${safeText(channel.title)} is authorized. The bot can now publish 3 AI-created posts per day: one morning, one midday and one evening. Use the Channel publishing panel to pause, remove or publish now.`);
     } catch (error) {
       console.error("Channel registration failed:", safeErrorText(error));
       return ctx.reply("⚠️ Could not register that channel. Check its username and make sure the bot has Post Messages permission.");
