@@ -22,6 +22,7 @@ export const config = {
   geminiApiKey: process.env.GEMINI_API_KEY?.trim() ?? "",
   geminiModel: process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash",
   geminiImageModel: process.env.GEMINI_IMAGE_MODEL?.trim() || "gemini-3.1-flash-lite-image",
+  geminiImagePaidEnabled: process.env.GEMINI_IMAGE_PAID_ENABLED?.trim().toLowerCase() === "true",
   botLogoUrl: process.env.BOT_LOGO_URL?.trim() ?? "",
   supportUsername: process.env.SUPPORT_USERNAME?.trim().replace(/^@/, "") || "ak_develop2",
   websiteUrl: process.env.WEBSITE_URL?.trim() || "https://ak-develop-portfolio-two.vercel.app/",
