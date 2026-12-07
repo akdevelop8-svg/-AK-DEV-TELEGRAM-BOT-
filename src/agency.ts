@@ -171,6 +171,7 @@ async function generateGeminiAnswer(
     systemInstruction,
     maxOutputTokens: 1800,
     timeoutMs: 6500,
+    totalTimeoutMs: 18000,
   });
 }
 
