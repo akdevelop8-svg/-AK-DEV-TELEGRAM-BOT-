@@ -65,8 +65,8 @@ export async function generateTelegramBotProject(prompt: string, language: "am" 
     preferredModel: config.geminiModel,
     prompt: "Create the complete Telegram bot project requested below. Make reasonable design decisions, implement the requested features, and return only the JSON object.\n\nUSER REQUIREMENTS:\n" + prompt.slice(0, 1800),
     systemInstruction,
-    maxOutputTokens: 9000,
-    timeoutMs: 25000,
+    maxOutputTokens: 6500,
+    timeoutMs: 9000,
   });
   const parsed = extractJson(generated) as { projectName?: unknown };
   const files = validateFiles(parsed);
