@@ -53,8 +53,7 @@ const publicCommands = [
   { command: "website", description: "Website development service" },
   { command: "telegrambot", description: "Telegram bot development service" },
   { command: "assistant", description: "Chat with the AI assistant" },
-  { command: "createbot", description: "Build a Telegram bot from a prompt" },
-  { command: "image", description: "Generate an AI image from a prompt" },
+  { command: "image", description: "Ask the AI assistant to create an image" },
   { command: "language", description: "Change your language" },
   { command: "contact", description: "Contact AK DEVELOP" },
   { command: "support", description: "Get customer support" },
@@ -562,8 +561,7 @@ bot.command("services", async (ctx) => showServices(ctx, await languageFor(ctx.f
 bot.command("website", async (ctx) => showService(ctx, await languageFor(ctx.from!.id), "website"));
 bot.command("telegrambot", async (ctx) => showService(ctx, await languageFor(ctx.from!.id), "bot"));
 bot.command("assistant", async (ctx) => commandShortcut(ctx, "🤖 Start a conversation with AK DEVELOP AI Assistant.", "menu:assistant"));
-bot.command("createbot", async (ctx) => commandShortcut(ctx, "🧩 Describe your Telegram bot and receive a ZIP project.", "menu:bot_creator"));
-bot.command("image", async (ctx) => commandShortcut(ctx, "🎨 Describe an image to generate.", "menu:image_studio"));
+bot.command("image", async (ctx) => commandShortcut(ctx, "🎨 Ask the AI assistant to create an image or visual explanation.", "menu:assistant"));
 bot.command("contact", async (ctx) => commandShortcut(ctx, "📞 Contact AK DEVELOP.", "menu:contact"));
 bot.command("support", async (ctx) => commandShortcut(ctx, "💬 Open AK DEVELOP support.", "menu:contact"));
 bot.command("referrals", async (ctx) => commandShortcut(ctx, "🎁 Open your referral dashboard.", "menu:referrals"));
