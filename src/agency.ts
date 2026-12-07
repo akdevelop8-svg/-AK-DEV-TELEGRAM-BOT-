@@ -178,34 +178,33 @@ async function generateGeminiAnswer(
 
 async function generateAssistantImage(question: string): Promise<{ buffer: Buffer; mimeType: string }> {
   if (!config.geminiApiKey) throw new Error("GEMINI_API_KEY_MISSING");
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.geminiImageModel)}:generateContent`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": config.geminiApiKey },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: [
-          "Create a polished, high-quality image based on this user's request.",
-          question.slice(0, 900),
-          "Use a clear composition, appropriate visual style and accurate details. Do not add watermarks or unwanted text."
-        ].join("\\n") }] }],
-        generationConfig: { responseModalities: ["TEXT", "IMAGE"], imageConfig: { aspectRatio: "1:1", imageSize: "1K" } },
-      }),
-      signal: AbortSignal.timeout(25000),
-    },
-  );
-  const payload = await response.json() as {
-    error?: { message?: string };
-    candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }> } }>;
-  };
-  if (!response.ok) throw new Error(payload.error?.message || `IMAGE_GENERATION_HTTP_${response.status}`);
-  const part = payload.candidates?.[0]?.content?.parts?.find((item) => item.inlineData?.data);
-  if (!part?.inlineData?.data) throw new Error("IMAGE_GENERATION_NO_IMAGE");
-  const buffer = Buffer.from(part.inlineData.data, "base64");
-  if (!buffer.length || buffer.length > 10 * 1024 * 1024) throw new Error("IMAGE_GENERATION_INVALID_SIZE");
-  return { buffer, mimeType: part.inlineData.mimeType || "image/png" };
+  // Use the existing text model to create a self-contained SVG illustration.
+  // The configured Gemini image endpoint currently has no free-tier request quota,
+  // so this path avoids silently switching customers to a billable image API.
+  const generated = await generateGeminiText({
+    apiKey: config.geminiApiKey,
+    preferredModel: config.geminiModel,
+    maxOutputTokens: 2600,
+    timeoutMs: 6500,
+    systemInstruction: [
+      "You are an expert vector illustrator. Create one beautiful, self-contained SVG image from the user's prompt.",
+      "Return ONLY raw SVG markup beginning with <svg and ending with </svg>. No Markdown fences or explanations.",
+      "Use a 1024 by 1024 viewBox, responsive width and height, accessible title, balanced composition, polished colors, gradients and clean vector shapes.",
+      "Do not use script, foreignObject, event-handler attributes, external URLs, external fonts, embedded data URLs, or JavaScript.",
+      "Use only safe native SVG elements such as svg, title, desc, defs, linearGradient, radialGradient, stop, rect, circle, ellipse, path, line, polyline, polygon, text, tspan and g.",
+      "Render any requested short wording as legible SVG text. Keep the artwork suitable for a logo, poster, banner, icon or illustration.",
+    ].join(" "),
+    prompt: "Create an original vector image for this request:\\n" + question.slice(0, 900),
+  });
+  const match = generated.match(/<svg\\b[\\s\\S]*?<\\/svg>/i);
+  if (!match) throw new Error("IMAGE_GENERATION_INVALID_SVG");
+  const svg = match[0].trim();
+  if (Buffer.byteLength(svg, "utf8") > 90000
+    || /<\\s*(script|foreignObject)\\b|\\bon[a-z]+\\s*=|javascript:|https?:\\/\\//i.test(svg)) {
+    throw new Error("IMAGE_GENERATION_UNSAFE_SVG");
+  }
+  return { buffer: Buffer.from(svg, "utf8"), mimeType: "image/svg+xml" };
 }
-
 function requestsGeneratedImage(value: string): boolean {
   return /\b(generate|create|draw|make)\s+(an?\s+)?(image|picture|photo|illustration|artwork)\b|\b(image|picture|photo)\s+of\b|ምስል\s*(ፍጠር|አዘጋጅ|ሳል)|ስዕል\s*(ፍጠር|አዘጋጅ|ሳል)/i.test(value);
 }
@@ -486,10 +485,18 @@ export function registerAgencyFeatures(bot: any): void {
                 return;
               }
               const generated = await generateAssistantImage(text);
-              const filename = generated.mimeType.includes("jpeg") ? "ak-develop-ai.jpg" : "ak-develop-ai.png";
-              await ctx.replyWithPhoto(new InputFile(generated.buffer, filename), {
-                caption: answer.slice(0, 900),
-              });
+              if (generated.mimeType === "image/svg+xml") {
+                await ctx.replyWithDocument(new InputFile(generated.buffer, "ak-develop-ai-image.svg"), {
+                  caption: (language === "am"
+                    ? "🎨 የAI vector ምስልዎ ተዘጋጅቷል። SVG ፋይሉን ያውርዱና በbrowser ይክፈቱት።\\n\\n"
+                    : "🎨 Your AI vector artwork is ready. Download the SVG file and open it in a browser.\\n\\n") + answer.slice(0, 650),
+                });
+              } else {
+                const filename = generated.mimeType.includes("jpeg") ? "ak-develop-ai.jpg" : "ak-develop-ai.png";
+                await ctx.replyWithPhoto(new InputFile(generated.buffer, filename), {
+                  caption: answer.slice(0, 900),
+                });
+              }
             } catch (imageError) {
               console.error("AI assistant image generation failed:", safeErrorText(imageError));
               await ctx.reply(answer + (language === "am"
