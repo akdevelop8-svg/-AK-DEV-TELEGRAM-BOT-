@@ -1,5 +1,5 @@
 import Fastify from "fastify";
-import { TelegramClient } from "telegram";
+import { TelegramClient, Api } from "telegram";
 import { StringSession } from "telegram/sessions/index.js";
 import { NewMessage } from "telegram/events/index.js";
 import { GoogleGenAI } from "@google/genai";
@@ -437,11 +437,19 @@ app.post("/setup/verify-code", async (req, reply) => {
   try {
     if (login.step !== "2fa") {
       try {
-        await login.client.signIn({
+        // The code was already requested with sendCode(), so validate it
+        // against the saved phoneCodeHash using GramJS' raw auth.signIn call.
+        const authorization = await login.client.invoke(new Api.auth.SignIn({
           phoneNumber: login.phone,
           phoneCode: code,
           phoneCodeHash: login.phoneCodeHash
-        });
+        }));
+        if (authorization instanceof Api.auth.AuthorizationSignUpRequired) {
+          throw new Error("This phone number requires Telegram account registration; this assistant only connects existing accounts.");
+        }
+        if (!authorization?.user) {
+          throw new Error("Telegram returned an unexpected authorization response.");
+        }
       } catch (error) {
         const needsPassword =
           String(error?.errorMessage || "").includes("SESSION_PASSWORD_NEEDED") ||
