@@ -372,13 +372,13 @@ async function generateAssistantImage(question: string): Promise<{ buffer: Buffe
       "Use only safe native SVG elements such as svg, title, desc, defs, linearGradient, radialGradient, stop, rect, circle, ellipse, path, line, polyline, polygon, text, tspan and g.",
       "Render any requested short wording as legible SVG text. Keep the artwork suitable for a logo, poster, banner, icon or illustration.",
     ].join(" "),
-    prompt: "Create an original vector image for this request:\\n" + question.slice(0, 900),
+    prompt: "Create an original vector image for this request:\n" + question.slice(0, 900),
   });
-  const match = generated.match(/<svg\\b[\\s\\S]*?<\\/svg>/i);
+  const match = generated.match(/<svg\b[\s\S]*?<\/svg>/i);
   if (!match) throw new Error("IMAGE_GENERATION_INVALID_SVG");
   const svg = match[0].trim();
   if (Buffer.byteLength(svg, "utf8") > 90000
-    || /<\\s*(script|foreignObject)\\b|\\bon[a-z]+\\s*=|javascript:|https?:\\/\\//i.test(svg)) {
+    || /<\s*(script|foreignObject)\b|\bon[a-z]+\s*=|javascript:|https?:\/\//i.test(svg)) {
     throw new Error("IMAGE_GENERATION_UNSAFE_SVG");
   }
   return { buffer: Buffer.from(svg, "utf8"), mimeType: "image/svg+xml" };
