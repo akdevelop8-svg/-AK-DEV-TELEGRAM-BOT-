@@ -316,7 +316,7 @@ app.post("/setup/send-code", async (req, reply) => {
   if (!auth(req, reply)) return;
   if (requireEnv().length) return reply.code(400).send({ error: "Configure required Railway variables first", missing: requireEnv() });
   const phone = String(req.body?.phone || "").trim();
-  if (!/^\\+[1-9]\\d{7,14}$/.test(phone)) return reply.code(400).send({ error: "Use phone in international format, e.g. +251..." });
+  if (!/^\+[1-9]\d{7,14}$/.test(phone)) return reply.code(400).send({ error: "Use phone in international format, e.g. +251..." });
 
   // Never destroy a valid challenge just because the user pressed Send again.
   const existingLogin = await restoreLoginChallenge();
