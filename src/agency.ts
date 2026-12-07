@@ -1,6 +1,6 @@
 import { InputFile } from "grammy";
 import {
-  clearSession, consumeAiGenerationQuota, createCustomerReview, databaseReady, ensureCustomer, getAdvancedAgencyStats,
+  clearSession, consumeAiGenerationQuota, releaseAiGenerationQuota, createCustomerReview, databaseReady, ensureCustomer, getAdvancedAgencyStats,
  getCustomerReview, getCustomerSummary, getCustomerLanguage, getOrder,
   getReferralOverview, getSession, listCustomerOrders, listOrderEvents, listRecentReviews,
   listReferralRewards, recordReferral, setCustomerReviewVisibility, setReferralRewardStatus, setSession,
@@ -422,38 +422,62 @@ export function registerAgencyFeatures(bot: any): void {
       try { session = await getSession(user.id); }
       catch (error) { console.error("Agency session lookup failed:", safeErrorText(error)); }
 
+      if (!session || session.state === "idle") {
+        const inferredBotRequest = requestsTelegramBotProject(text);
+        const inferredImageRequest = requestsGeneratedImage(text);
+        const initialState = inferredBotRequest ? "agency_bot_creator" : "agency_assistant";
+        const initialPayload = inferredImageRequest && !inferredBotRequest ? { mode: "image" } : {};
+        try {
+          await ensureCustomer(user);
+          await setSession(user.id, initialState, initialPayload);
+          session = { state: initialState, payload: initialPayload };
+        } catch (error) {
+          console.error("Could not start the default AI session:", safeErrorText(error));
+          await ctx.reply(language === "am"
+            ? "የAI ውይይትን መክፈት አልተቻለም። /start በመጫን እንደገና ይጀምሩ።"
+            : "I could not open the AI session. Please send /start and try again.");
+          return;
+        }
+      }
+
       if (session?.state === "agency_bot_creator") {
         const language = await languageFor(user.id);
-        if (text.length < 12) {
+        if (text.length < 3) {
           await ctx.reply(language === "am"
-            ? "ቦቱ ምን እንዲሰራ እንደሚፈልጉ በጥቂት ዝርዝር ይግለጹ።"
-            : "Please describe what your Telegram bot should do in a little more detail.");
+            ? "የሚፈልጉትን Bot በጥቂት ቃላት ይግለጹ። ምሳሌ፦ የOnline Shopping Bot ከProduct፣ Cart እና Admin ጋር።"
+            : "Describe the bot you want. Example: an online shopping bot with products, cart and admin tools.");
           return;
         }
         await ctx.replyWithChatAction("typing").catch(() => undefined);
+        let quotaReserved = false;
         try {
           const allowed = await consumeAiGenerationQuota(user.id, "bot_builds", 1);
           if (!allowed) {
-            await clearSession(user.id);
             await ctx.reply(language === "am"
-              ? "⏳ የዛሬ ነፃ Bot creation ገደብዎን ጨርሰዋል። ነገ እንደገና ይሞክሩ።"
-              : "⏳ You have used today's free bot-building allowance. Please try again tomorrow.");
+              ? "⏳ የዛሬ ነፃ Bot creation ገደብዎን ጨርሰዋል። ነገ በዚህ ቻት ውስጥ አዲስ Prompt ይላኩ።"
+              : "⏳ You have used today's free bot-building allowance. Send your prompt again here tomorrow.");
             return;
           }
+          quotaReserved = true;
           const archive = await generateTelegramBotProject(text, language);
-          await clearSession(user.id);
           const filename = "ak-dev-" + user.id + "-telegram-bot.zip";
           await ctx.replyWithDocument(new InputFile(archive, filename), {
             caption: language === "am"
               ? "🎉 የTelegram Bot projectዎ ተዘጋጅቷል! ZIP ፋይሉን ያውርዱ፣ README.md ያንብቡ፣ BOT_TOKEN በ.env ውስጥ ያስገቡና ያስነሱት። ይህ የsource project ነው፤ በራሱ ላይ deploy አልተደረገም።"
               : "🎉 Your Telegram bot project is ready! Download the ZIP, read README.md, add your BOT_TOKEN to .env, then run it. This is a source project; it has not been deployed for you.",
           });
+          try { await clearSession(user.id); } catch (sessionError) {
+            console.error("Could not close completed bot creator session:", safeErrorText(sessionError));
+          }
         } catch (error) {
+          if (quotaReserved) {
+            try { await releaseAiGenerationQuota(user.id, "bot_builds"); }
+            catch (releaseError) { console.error("Could not restore failed bot-building quota:", safeErrorText(releaseError)); }
+          }
           console.error("AI Telegram bot project generation failed:", safeErrorText(error));
-          await clearSession(user.id);
           await ctx.reply(language === "am"
-            ? "ይቅርታ፣ Bot project ሲዘጋጅ ችግር ተፈጥሯል። ትንሽ ቀለል ያለ Prompt በመጠቀም እንደገና /createbot ይሞክሩ።"
-            : "Sorry, the bot project could not be generated. Try /createbot again with a simpler prompt.");
+            ? "⚠️ Bot project ሲዘጋጅ ጊዜያዊ ችግር ተፈጥሯል። የAI Bot Creator ሁኔታዎ አልተሰረዘም፤ ትንሽ ቀለል ያለ Prompt እንደገና ይላኩ። ያልተሳካው ሙከራ ኮታዎን አይበላም።"
+            : "⚠️ Bot generation hit a temporary error. Your AI Bot Creator session is still active; send a simpler prompt to retry. Failed attempts do not use your daily quota.");
         }
         return;
       }
@@ -473,9 +497,11 @@ export function registerAgencyFeatures(bot: any): void {
             { role: "assistant", text: answer.slice(0, 1600) },
           ];
           const nextHistory = nextHistoryItems.slice(-8);
-          await setSession(user.id, "agency_assistant", { history: nextHistory });
+          // Keep Image Studio mode active across follow-up prompts.
+          await setSession(user.id, "agency_assistant", { ...session.payload, history: nextHistory });
           if (requestsGeneratedImage(text) || session.payload?.mode === "image") {
             await ctx.replyWithChatAction("upload_photo").catch(() => undefined);
+            let quotaReserved = false;
             try {
               const allowed = await consumeAiGenerationQuota(user.id, "image_generations", 3);
               if (!allowed) {
@@ -484,6 +510,7 @@ export function registerAgencyFeatures(bot: any): void {
                   : "\\n\\n⏳ You have reached today's image-generation limit (3)."));
                 return;
               }
+              quotaReserved = true;
               const generated = await generateAssistantImage(text);
               if (generated.mimeType === "image/svg+xml") {
                 await ctx.replyWithDocument(new InputFile(generated.buffer, "ak-develop-ai-image.svg"), {
@@ -498,10 +525,14 @@ export function registerAgencyFeatures(bot: any): void {
                 });
               }
             } catch (imageError) {
+              if (quotaReserved) {
+                try { await releaseAiGenerationQuota(user.id, "image_generations"); }
+                catch (releaseError) { console.error("Could not restore failed image quota:", safeErrorText(releaseError)); }
+              }
               console.error("AI assistant image generation failed:", safeErrorText(imageError));
               await ctx.reply(answer + (language === "am"
-                ? "\\n\\n⚠️ የምስል ማመንጨት ለጊዜው አልተሳካም፤ ጽሑፋዊ ምላሹ ግን እዚህ አለ።"
-                : "\\n\\n⚠️ Image generation is temporarily unavailable; the text answer is above."));
+                ? "\\n\\n⚠️ ምስሉ ሲፈጠር ጊዜያዊ ችግር ተፈጥሯል። Image Studio ክፍት ነው፤ በትንሽ ለውጥ ወይም በድጋሚ ይሞክሩ። ያልተሳካ ሙከራ ኮታዎን አይበላም።"
+                : "\\n\\n⚠️ Image generation hit a temporary error. Image Studio is still active; adjust the prompt or retry. Failed attempts do not use your daily quota."));
             }
           } else {
             await ctx.reply(answer);
