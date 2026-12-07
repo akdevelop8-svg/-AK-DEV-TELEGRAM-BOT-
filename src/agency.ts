@@ -193,7 +193,7 @@ export async function generateAssistantImage(
       "If the user asks for a photograph, create a photorealistic image where appropriate.",
       "Image aspect ratio: " + aspectRatio + ".",
       "User's exact request: " + question.slice(0, 2600),
-    ].join("\\n"),
+    ].join("\n"),
   });
 }
 
