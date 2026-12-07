@@ -206,7 +206,11 @@ export async function generateAssistantImage(question: string, aspectRatio: "1:1
   return { buffer: Buffer.from(svg, "utf8"), mimeType: "image/svg+xml" };
 }
 function requestsGeneratedImage(value: string): boolean {
-  return /\b(generate|create|draw|make)\s+(an?\s+)?(image|picture|photo|illustration|artwork)\b|\b(image|picture|photo)\s+of\b|ምስል\s*(ፍጠር|አዘጋጅ|ሳል)|ስዕል\s*(ፍጠር|አዘጋጅ|ሳል)/i.test(value);
+  return /\\b(generate|create|draw|make|design|render|illustrate|paint)\\b.{0,100}\\b(image|picture|photo|illustration|artwork|logo|poster|banner|icon|thumbnail|wallpaper)\\b|\\b(image|picture|photo|illustration|artwork|logo|poster|banner|icon|thumbnail|wallpaper)\\s+(of|for)\\b|ምስል|ስዕል|ሎጎ|ፖስተር|ባነር/i.test(value);
+}
+
+function requestsTelegramBotProject(value: string): boolean {
+  return /\\b(build|create|make|develop|generate|design|code|need|want)\\b.{0,100}\\b(telegram\\s*)?bot\\b|\\b(bot|telegram\\s+bot)\\b.{0,100}\\b(build|create|make|develop|generate|design)\\b|(?:telegram\\s*)?bot\\s+(?:for|that|with)\\b|ቦት.{0,80}(?:ስራ|ፍጠር|አዘጋጅ|እንዲሰራ)/i.test(value);
 }
 
 async function answerCustomerQuestion(
