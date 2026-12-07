@@ -5,6 +5,7 @@ export type GeminiTextOptions = {
   systemInstruction: string;
   maxOutputTokens?: number;
   timeoutMs?: number;
+  totalTimeoutMs?: number;
   tools?: Array<Record<string, unknown>>;
 };
 
@@ -50,92 +51,79 @@ export async function generateGeminiText(options: GeminiTextOptions): Promise<st
   if (!options.apiKey) throw new Error("GEMINI_API_KEY_MISSING");
 
   const models = [...new Set([options.preferredModel, ...FALLBACK_MODELS].filter(Boolean))];
-  const timeoutMs = options.timeoutMs ?? 6500;
+  const perModelTimeoutMs = options.timeoutMs ?? 6500;
+  // A hard wall-clock budget prevents a Telegram webhook from spending its full
+  // execution window on repeated model timeouts. Each model is tried once.
+  const deadline = Date.now() + (options.totalTimeoutMs ?? 25000);
   let lastError: Error = new Error("GEMINI_UNAVAILABLE: no model returned an answer");
 
-  for (let modelIndex = 0; modelIndex < models.length; modelIndex += 1) {
-    const model = models[modelIndex];
-    const attempts = modelIndex === 0 ? 2 : 1;
+  for (const model of models) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs < 1000) break;
+    const requestTimeoutMs = Math.max(1000, Math.min(perModelTimeoutMs, remainingMs));
 
-    for (let attempt = 0; attempt < attempts; attempt += 1) {
-      try {
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "x-goog-api-key": options.apiKey,
-            },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: options.systemInstruction }] },
-              contents: [{ role: "user", parts: [{ text: options.prompt }] }],
-              generationConfig: { maxOutputTokens: options.maxOutputTokens ?? 1800 },
-              ...(options.tools?.length ? { tools: options.tools } : {}),
-            }),
-            signal: AbortSignal.timeout(timeoutMs),
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": options.apiKey,
           },
-        );
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: options.systemInstruction }] },
+            contents: [{ role: "user", parts: [{ text: options.prompt }] }],
+            generationConfig: { maxOutputTokens: options.maxOutputTokens ?? 1800 },
+            ...(options.tools?.length ? { tools: options.tools } : {}),
+          }),
+          signal: AbortSignal.timeout(requestTimeoutMs),
+        },
+      );
 
-        const raw = await response.text();
-        let data: GenerateContentResponse;
-        try {
-          data = JSON.parse(raw) as GenerateContentResponse;
-        } catch {
-          lastError = new Error("GEMINI_INVALID_RESPONSE: response was not JSON");
-          break;
-        }
-
-        if (!response.ok) {
-          const detail = safeDetail(String(data.error?.message ?? ""));
-          if (response.status === 401 || response.status === 403) {
-            throw new Error("GEMINI_API_KEY_REJECTED");
-          }
-          if (response.status === 429) {
-            lastError = new Error("GEMINI_RATE_LIMIT: " + detail);
-          } else if (response.status >= 500) {
-            lastError = new Error(`GEMINI_UNAVAILABLE: HTTP ${response.status} on ${model}${detail ? " — " + detail : ""}`);
-          } else if (response.status === 400 || response.status === 404) {
-            lastError = new Error(`GEMINI_MODEL_OR_REQUEST_ERROR: HTTP ${response.status} on ${model}${detail ? " — " + detail : ""}`);
-          } else {
-            lastError = new Error(`GEMINI_HTTP_${response.status}: ${detail}`);
-          }
-
-          const retryable = [408, 429, 500, 502, 503, 504].includes(response.status);
-          if (retryable && attempt + 1 < attempts) {
-            await delay(900);
-            continue;
-          }
-          break;
-        }
-
-        const answer = readText(data);
-        if (answer) {
-          console.info("Gemini text generation succeeded", { model });
-          return answer;
-        }
-
-        const reason = data.promptFeedback?.blockReason
-          || data.candidates?.[0]?.finishReason
-          || "no text candidate";
-        lastError = new Error("GEMINI_EMPTY_MODEL_OUTPUT: " + String(reason).slice(0, 100));
-        break;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (message === "GEMINI_API_KEY_REJECTED") throw error;
-        lastError = error instanceof Error ? error : new Error(message);
-        const retryable = /timeout|timed out|abort|ECONNRESET|fetch failed|network|GEMINI_UNAVAILABLE|GEMINI_RATE_LIMIT/i.test(message);
-        if (retryable && attempt + 1 < attempts) {
-          await delay(900);
-          continue;
-        }
-        break;
+      const raw = await response.text();
+      let data: GenerateContentResponse;
+      try {
+        data = JSON.parse(raw) as GenerateContentResponse;
+      } catch {
+        lastError = new Error("GEMINI_INVALID_RESPONSE: response was not JSON");
+        continue;
       }
-    }
 
-    if (lastError.message === "GEMINI_API_KEY_REJECTED") throw lastError;
-    if (modelIndex + 1 < models.length) {
-      console.warn("Gemini model failed; moving to fallback", { model, error: lastError.message });
+      if (!response.ok) {
+        const detail = safeDetail(String(data.error?.message ?? ""));
+        if (response.status === 401 || response.status === 403) {
+          throw new Error("GEMINI_API_KEY_REJECTED");
+        }
+        if (response.status === 429) {
+          lastError = new Error("GEMINI_RATE_LIMIT: " + detail);
+        } else if (response.status >= 500) {
+          lastError = new Error(`GEMINI_UNAVAILABLE: HTTP ${response.status} on ${model}${detail ? " — " + detail : ""}`);
+        } else if (response.status === 400 || response.status === 404) {
+          lastError = new Error(`GEMINI_MODEL_OR_REQUEST_ERROR: HTTP ${response.status} on ${model}${detail ? " — " + detail : ""}`);
+        } else {
+          lastError = new Error(`GEMINI_HTTP_${response.status}: ${detail}`);
+        }
+        console.warn("Gemini model failed; trying the next fallback", { model, error: lastError.message });
+        continue;
+      }
+
+      const answer = readText(data);
+      if (answer) {
+        console.info("Gemini text generation succeeded", { model });
+        return answer;
+      }
+
+      const reason = data.promptFeedback?.blockReason
+        || data.candidates?.[0]?.finishReason
+        || "no text candidate";
+      lastError = new Error("GEMINI_EMPTY_MODEL_OUTPUT: " + String(reason).slice(0, 100));
+      console.warn("Gemini returned no text; trying the next fallback", { model, reason });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message === "GEMINI_API_KEY_REJECTED") throw error;
+      lastError = error instanceof Error ? error : new Error(message);
+      console.warn("Gemini request failed; trying the next fallback", { model, error: lastError.message });
     }
   }
 
