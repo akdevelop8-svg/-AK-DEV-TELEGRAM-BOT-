@@ -641,16 +641,6 @@ export function registerAgencyFeatures(bot: any): void {
   });
 
 
-  bot.callbackQuery("menu:bot_creator", async (ctx: any) => {
-    await ctx.answerCallbackQuery();
-    if (!databaseReady()) return ctx.reply("AI Bot Creator needs the database connection.");
-    await ensureCustomer(ctx.from);
-    await setSession(ctx.from.id, "agency_bot_creator", {});
-    const language = await languageFor(ctx.from.id);
-    await ctx.reply(language === "am"
-      ? "🤖 AI TELEGRAM BOT CREATOR\\n\\nየሚፈልጉትን Bot በቀላሉ ይግለጹ። ምሳሌ፦ “ለእኔ የOnline Shopping Bot ስራ፤ products፣ cart፣ order tracking እና admin commands ይኑሩት።”\\n\\nAI የሚያዘጋጀው ZIP source project ነው። በየቀኑ 1 ነፃ project ማመንጨት ይችላሉ።"
-      : "🤖 AI TELEGRAM BOT CREATOR\\n\\nDescribe the bot you want in plain language. Example: “Build an online shopping bot with products, cart, order tracking and admin commands.”\\n\\nAI will generate a ZIP source project. You can create 1 free project per day.");
-  });
   bot.callbackQuery("menu:image_studio", async (ctx: any) => {
     await ctx.answerCallbackQuery();
     if (!databaseReady()) return ctx.reply("AI Image Studio needs the database connection.");
@@ -658,8 +648,8 @@ export function registerAgencyFeatures(bot: any): void {
     await setSession(ctx.from.id, "agency_assistant", { mode: "image" });
     const language = await languageFor(ctx.from.id);
     await ctx.reply(language === "am"
-      ? "🎨 AI IMAGE STUDIO\\n\\nየሚፈልጉትን ምስል በPrompt ይግለጹ። ምሳሌ፦ “ዘመናዊ የCoffee Shop Logo በጥቁርና ወርቃማ ቀለም ፍጠርልኝ።”\\n\\nበቀን 3 ምስሎች ማመንጨት ይችላሉ።"
-      : "🎨 AI IMAGE STUDIO\\n\\nDescribe the image you want. Example: “Create a modern coffee shop logo in black and gold.”\\n\\nYou can generate up to 3 images per day.");
+      ? "🤖 AI Assistant ውስጥ ምስል ወይም ስዕላዊ ማብራሪያ እንዲያዘጋጅልዎ ይጠይቁ። ምሳሌ፦ “የSolar System ስዕል አሳየኝ።”"
+      : "🤖 Ask the AI Assistant for an image or a visual explanation. Example: “Show me an illustration of the Solar System.”");
   });
   bot.callbackQuery("menu:assistant", async (ctx: any) => {
     await ctx.answerCallbackQuery();
