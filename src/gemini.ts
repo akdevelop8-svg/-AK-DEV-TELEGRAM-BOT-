@@ -129,3 +129,72 @@ export async function generateGeminiText(options: GeminiTextOptions): Promise<st
 
   throw lastError;
 }
+
+
+export type GeminiImageOptions = {
+  apiKey: string;
+  model: string;
+  prompt: string;
+  aspectRatio: "1:1" | "16:9";
+};
+
+export async function generateGeminiImage(options: GeminiImageOptions): Promise<{ buffer: Buffer; mimeType: string }> {
+  if (!options.apiKey) throw new Error("GEMINI_API_KEY_MISSING");
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(options.model)}:generateContent`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": options.apiKey,
+      },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: options.prompt.slice(0, 3500) }] }],
+        generationConfig: {
+          responseModalities: ["TEXT", "IMAGE"],
+          imageConfig: { aspectRatio: options.aspectRatio },
+        },
+      }),
+      signal: AbortSignal.timeout(45000),
+    },
+  );
+
+  const raw = await response.text();
+  let data: {
+    candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }> } }>;
+    error?: { message?: string };
+  };
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    throw new Error("GEMINI_IMAGE_INVALID_RESPONSE");
+  }
+
+  if (!response.ok) {
+    const detail = safeDetail(String(data.error?.message ?? ""));
+    if (response.status === 401) throw new Error("GEMINI_API_KEY_REJECTED");
+    if (response.status === 403 || /billing|free.?tier.*not available|limit:\\s*0/i.test(detail)) {
+      throw new Error("GEMINI_IMAGE_BILLING_REQUIRED: " + detail);
+    }
+    if (response.status === 429) throw new Error("GEMINI_IMAGE_RATE_LIMIT: " + detail);
+    if (response.status === 400 || response.status === 404) {
+      throw new Error("GEMINI_IMAGE_MODEL_ERROR: " + detail);
+    }
+    throw new Error(`GEMINI_IMAGE_HTTP_${response.status}: ${detail}`);
+  }
+
+  const imagePart = (data.candidates ?? [])
+    .flatMap((candidate) => candidate.content?.parts ?? [])
+    .find((part) => typeof part.inlineData?.data === "string" && part.inlineData.data.length > 0);
+  if (!imagePart?.inlineData?.data) throw new Error("GEMINI_IMAGE_EMPTY_OUTPUT");
+
+  const mimeType = String(imagePart.inlineData.mimeType ?? "image/png").toLowerCase();
+  if (!["image/png", "image/jpeg", "image/webp"].includes(mimeType)) {
+    throw new Error("GEMINI_IMAGE_UNSUPPORTED_FORMAT: " + mimeType);
+  }
+  const buffer = Buffer.from(imagePart.inlineData.data, "base64");
+  if (!buffer.length || buffer.length > 9 * 1024 * 1024) {
+    throw new Error("GEMINI_IMAGE_SIZE_INVALID");
+  }
+  return { buffer, mimeType };
+}
