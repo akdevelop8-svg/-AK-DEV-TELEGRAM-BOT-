@@ -197,8 +197,15 @@ bot.use(async (ctx: any, next: () => Promise<void>) => {
 registerAgencyFeatures(bot);
 
 function safeErrorText(error: unknown): string {
-  const raw = error instanceof Error ? error.message : String(error);
-  return raw.replace(/bot\d+:[A-Za-z0-9_-]+/g, "bot[REDACTED]").slice(0, 500);
+  const raw = error instanceof Error
+    ? error.message
+    : error && typeof error === "object" && "description" in error
+      ? String((error as { description?: unknown }).description ?? "Telegram API error")
+      : String(error);
+  return raw
+    .replace(/bot\\d+:[A-Za-z0-9_-]+/g, "bot[REDACTED]")
+    .replace(/(?:x-goog-api-key|authorization|api[_-]?key|token)\\s*[:=]\\s*[^\\s,;]+/gi, "secret=[REDACTED]")
+    .slice(0, 500);
 }
 
 const isAdmin = (telegramId: number): boolean => config.adminIds.includes(telegramId);
@@ -1139,7 +1146,7 @@ bot.on("message:text", async (ctx) => {
       const me = await bot.api.getMe();
       const membership = await bot.api.getChatMember(channel.id, me.id);
       if (membership.status !== "administrator" || !("can_post_messages" in membership) || !membership.can_post_messages) {
-        return ctx.reply("⚠️ The bot is not an administrator with Post Messages permission in that channel. Give it that permission, then send the channel again.");
+        return ctx.reply("⚠️ Add @" + me.username + " as a channel administrator with Post Messages permission, then send the channel again.");
       }
       await addBotChannel(channel.id, channel.title, "username" in channel ? channel.username ?? null : null);
       await clearSession(ctx.from!.id);
