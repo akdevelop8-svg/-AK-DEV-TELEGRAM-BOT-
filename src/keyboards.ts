@@ -18,16 +18,19 @@ export const keyboard = (...rows: InlineButton[][]): InlineKeyboardMarkup => ({
 
 export const homeKeyboard = (_language: "am" | "en"): InlineKeyboardMarkup =>
   keyboard(
-    [{ text: "🚀 ORDER NOW", callback_data: "menu:order", style: "success" }],
+    [{ text: "🚀 START A PROJECT", callback_data: "menu:order", style: "success" }],
     [
-      { text: "🏆 OUR JOB", callback_data: "menu:portfolio", style: "primary" },
-      { text: "💎 PRICE", callback_data: "menu:pricing", style: "danger" },
+      { text: "🏆 OUR PROJECTS", callback_data: "menu:portfolio", style: "primary" },
+      { text: "💎 PRICING", callback_data: "menu:pricing", style: "danger" },
     ],
     [
       { text: "🤖 AI ASSISTANT", callback_data: "menu:assistant", style: "success" },
       { text: "🎁 REFER & EARN", callback_data: "menu:referrals", style: "primary" },
     ],
-    [{ text: "📞 CONTACT", callback_data: "menu:contact", style: "danger" }],
+    [
+      { text: "🌐 AK_DEV3.COM", url: "https://ak-develop-portfolio-two.vercel.app/", style: "primary" },
+      { text: "📞 CONTACT", callback_data: "menu:contact", style: "danger" },
+    ],
   );
 
 export const languageKeyboard = (): InlineKeyboardMarkup => keyboard(
