@@ -140,19 +140,18 @@ export async function getService(slug: string): Promise<any | null> {
 export async function listPortfolio(): Promise<any[]> {
   const { data, error } = await db()
     .from("portfolio_projects")
-    .select("id,title,description,category,cover_url,demo_url,video_url,featured")
+    .select("id,title,description,category,cover_url,demo_url,video_url,repository_url,featured")
     .eq("visible", true)
     .order("featured", { ascending: false })
-    .order("created_at", { ascending: false })
-    .limit(12);
+    .order("created_at", { ascending: false });
   if (error) throw error;
   return data ?? [];
 }
 
 export async function listAllPortfolio(): Promise<any[]> {
   const { data, error } = await db().from("portfolio_projects")
-    .select("id,title,description,category,cover_url,demo_url,video_url,featured,visible,created_at")
-    .order("created_at", { ascending: false }).limit(30);
+    .select("id,title,description,category,cover_url,demo_url,video_url,repository_url,featured,visible,created_at")
+    .order("created_at", { ascending: false });
   if (error) throw error;
   return data ?? [];
 }
@@ -164,7 +163,7 @@ export async function togglePortfolioProject(id: string, visible: boolean): Prom
 }
 
 export async function createPortfolioProject(input: {
-  title: string; description: string; category: string; cover_url?: string | null; demo_url?: string | null; video_url?: string | null;
+  title: string; description: string; category: string; cover_url?: string | null; demo_url?: string | null; video_url?: string | null; repository_url?: string | null;
 }): Promise<void> {
   const { error } = await db().from("portfolio_projects").insert({
     ...input, visible: true, featured: false,
