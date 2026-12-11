@@ -955,8 +955,9 @@ bot.callbackQuery("admin:project_add", async (ctx) => {
   await ctx.answerCallbackQuery();
   if (!isAdmin(ctx.from!.id)) return ctx.reply(t(await languageFor(ctx.from!.id), "adminOnly"));
   if (!databaseReady()) return ctx.reply(t(await languageFor(ctx.from!.id), "noDatabase"));
-  await setSession(ctx.from!.id, "admin_project_create", { step: "title" });
-  await ctx.reply("➕ ADD PORTFOLIO PROJECT\n\nStep 1/6 — Send the project title.", {
+  try { await setSession(ctx.from!.id, "admin_project_create", { step: "title" }); }
+  catch (error) { console.error("Portfolio wizard start failed:", safeErrorText(error)); return ctx.reply("Could not start the portfolio wizard. Please try again."); }
+  await ctx.reply("➕ ADD PORTFOLIO PROJECT\n\nStep 1/7 — Send the project title. Optional cover, video and repository fields can be skipped with -.", {
     reply_markup: keyboard([{ text: "✖ Cancel", callback_data: "flow:cancel" }]) as any,
   });
 });
@@ -1248,50 +1249,59 @@ bot.on("message:text", async (ctx) => {
       payload.title = text.slice(0, 120);
       payload.step = "description";
       await setSession(ctx.from!.id, "admin_project_create", payload);
-      return ctx.reply("Step 2/6 — Send a clear project description.");
+      return ctx.reply("Step 2/7 — Send a clear project description.");
     }
     if (step === "description") {
       if (text.length < 10 || text.length > 1000) return ctx.reply("Please send a description between 10 and 1,000 characters.");
       payload.description = text.slice(0, 1000);
       payload.step = "category";
       await setSession(ctx.from!.id, "admin_project_create", payload);
-      return ctx.reply("Step 3/6 — Send the category, for example Website, Web App, Telegram Bot or UI/UX.");
+      return ctx.reply("Step 3/7 — Send the category, for example Website, Web App, Telegram Bot or UI/UX.");
     }
     if (step === "category") {
       if (text.length < 2 || text.length > 50) return ctx.reply("Please send a category (2–50 characters).");
       payload.category = text.slice(0, 50);
       payload.step = "cover";
       await setSession(ctx.from!.id, "admin_project_create", payload);
-      return ctx.reply("Step 4/6 — Upload the project's cover image as a Telegram photo. It will appear on the public portfolio card. You can also send a direct HTTPS image URL.");
+      return ctx.reply("Step 4/7 — Upload a cover photo, send a direct HTTPS image URL, or send - to skip.");
     }
     if (step === "cover") {
-      if (!isHttpsUrl(text)) return ctx.reply("Please upload a photo, send a direct HTTPS image URL, or /cancel. A cover image is required.");
-      payload.cover_url = text;
+      if (skip) payload.cover_url = null;
+      else if (isHttpsUrl(text)) payload.cover_url = text;
+      else return ctx.reply("Upload a cover photo, send a direct HTTPS image URL, or send - to skip.");
       payload.step = "demo";
       await setSession(ctx.from!.id, "admin_project_create", payload);
-      return ctx.reply("Step 5/6 — Send the live demo URL, or send - if there is no public demo.");
+      return ctx.reply("Step 5/7 — Send the live demo URL, or - to skip.");
     }
     if (step === "demo") {
       if (!skip && !isHttpsUrl(text)) return ctx.reply("Please send a valid HTTPS demo URL or - to skip.");
       payload.demo_url = skip ? null : text;
       payload.step = "video";
       await setSession(ctx.from!.id, "admin_project_create", payload);
-      return ctx.reply("Step 6/6 — Send a project video URL, or - to skip.");
+      return ctx.reply("Step 6/7 — Send a project video URL, or - to skip.");
     }
     if (step === "video") {
       if (!skip && !isHttpsUrl(text)) return ctx.reply("Please send a valid HTTPS video URL or - to skip.");
       payload.video_url = skip ? null : text;
+      payload.step = "repository";
+      await setSession(ctx.from!.id, "admin_project_create", payload);
+      return ctx.reply("Step 7/7 — Send the GitHub repository URL, or - to skip.");
+    }
+    if (step === "repository") {
+      if (!skip && !isHttpsUrl(text)) return ctx.reply("Please send a valid HTTPS repository URL or - to skip.");
+      payload.repository_url = skip ? null : text;
       try {
         await createPortfolioProject({
           title: String(payload.title),
           description: String(payload.description),
           category: String(payload.category),
-          cover_url: String(payload.cover_url),
+          cover_url: payload.cover_url ? String(payload.cover_url) : null,
           demo_url: payload.demo_url ? String(payload.demo_url) : null,
           video_url: payload.video_url ? String(payload.video_url) : null,
+          repository_url: payload.repository_url ? String(payload.repository_url) : null,
         });
         await clearSession(ctx.from!.id);
-        return ctx.reply("✅ Project added and published. Open /portfolio to verify its image card and links.");
+        return ctx.reply("✅ Project added and published. Open /portfolio to verify its card, demo and links.");
       } catch (error) {
         console.error("Portfolio project creation failed:", safeErrorText(error));
         return ctx.reply(t(language, "orderFailed"));
