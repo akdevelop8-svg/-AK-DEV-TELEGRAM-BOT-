@@ -1045,31 +1045,45 @@ bot.callbackQuery(/^admin:channel_remove:(-100\d+)$/, async (ctx) => {
   }
 });
 
-bot.callbackQuery(/^admin:channel_post_now:(-100\d+)$/, async (ctx) => {
+bot.callbackQuery(/^admin:channel_post_now:(-100\\d+)$/, async (ctx) => {
   await ctx.answerCallbackQuery();
   const language = await languageFor(ctx.from!.id);
   if (!isAdmin(ctx.from!.id)) return ctx.reply(t(language, "adminOnly"));
+  const channelId = Number(ctx.match[1]);
+  let channel: any = null;
+  let post: GeneratedChannelPost | null = null;
   try {
-    const channelId = Number(ctx.match[1]);
-    const channel = (await listBotChannels()).find((item) => item.chat_id === channelId);
+    channel = (await listBotChannels()).find((item) => item.chat_id === channelId);
     if (!channel) return ctx.reply(t(language, "notFound"));
     await assertBotCanPostToChannel(channelId, channel.username);
-    const post = await generateChannelPost(channel.posts_count, channel.last_topic);
+    post = await generateChannelPost(channel.posts_count, channel.last_topic);
     await sendGeneratedChannelPost(channelId, post);
-    await markBotChannelPublished(channelId, post.topic, "manual");
-    await ctx.reply(`✅ A new post was published to ${safeText(channel.chat_title)}.`);
   } catch (error) {
-    const detail = safeErrorText(error).replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]").slice(0, 300);
+    const detail = safeErrorText(error).replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]");
     console.error("Manual channel publishing failed:", detail);
+    const lower = detail.toLowerCase();
     const friendly = detail.startsWith("CHANNEL_ACCESS_MISSING") || detail.startsWith("CHANNEL_POST_PERMISSION_MISSING") || detail.startsWith("CHANNEL_ID_MISMATCH")
       ? detail
-      : detail.startsWith("GEMINI_IMAGE_BILLING_REQUIRED")
-        ? "Gemini image generation requires paid billing. No channel post was sent."
-        : detail;
-    await ctx.reply("⚠️ Publish failed.\\n\\nReason: " + safeText(friendly));
+      : /chat not found|bot is not a member|not enough rights|post_messages|administrator rights/.test(lower)
+        ? "The bot does not have permission to post in this channel. Check that it is an administrator with Post Messages permission."
+        : /cant parse entities|cannot parse entities|caption is too long|parse_mode/.test(lower)
+          ? "Telegram rejected the post formatting. The formatting error has been recorded."
+          : /429|too many requests|retry after/.test(lower)
+            ? "Telegram rate-limited the bot. Please retry after a short pause."
+            : /gemini|quota|rate.limit/.test(lower)
+              ? "The AI provider is temporarily unavailable. Please retry; the channel has not received a new post."
+              : detail || "An unknown error occurred. Check the Vercel runtime log for diagnostic details.",
+    return ctx.reply("⚠️ <b>PUBLISH FAILED</b>\n\nReason: " + safeText(friendly), { parse_mode: "HTML" });
   }
+  // If delivery succeeded but the tracking write fails, do not report a false publish failure.
+  try {
+    if (post) await markBotChannelPublished(channelId, post.topic, "manual");
+  } catch (trackingError) {
+    console.error("Channel post was sent but publish tracking could not be updated:", safeErrorText(trackingError));
+    return ctx.reply("✅ Post published to " + safeText(channel.chat_title) + ".\n⚠️ The channel counter could not be updated; please check the channel manager.");
+  }
+  return ctx.reply("✅ Post successfully published to " + safeText(channel.chat_title) + ".");
 });
-
 bot.callbackQuery("admin:stats", async (ctx) => {
   await ctx.answerCallbackQuery();
   if (!isAdmin(ctx.from!.id)) return ctx.reply(t(await languageFor(ctx.from!.id), "adminOnly"));
