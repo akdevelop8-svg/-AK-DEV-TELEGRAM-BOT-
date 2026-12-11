@@ -296,19 +296,39 @@ function escapeTelegramHtml(value: string): string {
 }
 
 function formatTelegramPost(value: string): string {
-  const chunks: string[] = [];
-  const fence = /```(?:[a-zA-Z0-9_+-]+)?\s*([\s\S]*?)```/g;
+  const limit = 980;
+  let output = "";
+  const appendEscaped = (raw: string, budget: number): { value: string; complete: boolean } => {
+    const tokens = escapeTelegramHtml(raw).match(/&(?:amp|lt|gt);|[\\s\\S]/g) ?? [];
+    let result = "";
+    for (const token of tokens) {
+      if (result.length + token.length > budget) return { value: result, complete: false };
+      result += token;
+    }
+    return { value: result, complete: true };
+  };
+  const fence = /```(?:[a-zA-Z0-9_+-]+)?\\s*([\\s\\S]*?)```/g;
   let cursor = 0;
   for (const match of value.matchAll(fence)) {
     const index = match.index ?? 0;
-    if (index > cursor) chunks.push(escapeTelegramHtml(value.slice(cursor, index)));
-    chunks.push("<pre><code>" + escapeTelegramHtml(match[1].trim()) + "</code></pre>");
+    const normal = value.slice(cursor, index);
+    const normalPart = appendEscaped(normal, limit - output.length);
+    output += normalPart.value;
+    if (!normalPart.complete || output.length >= limit) return output.trim();
+    const open = "<pre><code>";
+    const close = "</code></pre>";
+    const available = limit - output.length - open.length - close.length;
+    if (available <= 0) return output.trim();
+    const codePart = appendEscaped(String(match[1] ?? "").trim(), available);
+    output += open + codePart.value + close;
     cursor = index + match[0].length;
+    if (!codePart.complete) return output.trim();
   }
-  if (cursor < value.length) chunks.push(escapeTelegramHtml(value.slice(cursor)));
-  return chunks.join("").trim();
+  if (cursor < value.length && output.length < limit) {
+    output += appendEscaped(value.slice(cursor), limit - output.length).value;
+  }
+  return output.trim();
 }
-
 function buildOfflineChannelPost(postType: number, postsCount: number): string {
   const round = Math.floor(postsCount / 3) % 3;
   if (postType === 0) {
@@ -408,21 +428,20 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
   };
 }
 export async function sendGeneratedChannelPost(chatId: number, post: GeneratedChannelPost): Promise<void> {
-  if (!post.image) throw new Error("CHANNEL_POST_IMAGE_MISSING");
-  if (!["image/png", "image/jpeg", "image/webp"].includes(String(post.imageMimeType))) {
-    throw new Error("CHANNEL_POST_IMAGE_FORMAT_UNSUPPORTED");
+  const caption = formatTelegramPost((post.imageIsVector ? "🎨 Vector artwork\\n\\n" : "") + post.text);
+  const mimeType = String(post.imageMimeType ?? "");
+  if (post.image && ["image/png", "image/jpeg", "image/webp"].includes(mimeType)) {
+    const filename = mimeType === "image/jpeg" ? "ak-develop-channel.jpg" : mimeType === "image/webp" ? "ak-develop-channel.webp" : "ak-develop-channel.png";
+    try {
+      await bot.api.sendPhoto(chatId, new InputFile(post.image, filename), { caption, parse_mode: "HTML" });
+      return;
+    } catch (error) {
+      console.warn("Channel image could not be sent; falling back to a text post:", safeErrorText(error));
+    }
   }
-  const filename = post.imageMimeType === "image/jpeg"
-    ? "ak-develop-channel.jpg"
-    : post.imageMimeType === "image/webp"
-      ? "ak-develop-channel.webp"
-      : "ak-develop-channel.png";
-  await bot.api.sendPhoto(chatId, new InputFile(post.image, filename), {
-    caption: formatTelegramPost((post.imageIsVector ? "🎨 Vector artwork\n\n" : "") + post.text).slice(0, 1000),
-    parse_mode: "HTML",
-  });
+  // Text-only delivery guarantees the post can still publish when Telegram rejects the image.
+  await bot.api.sendMessage(chatId, caption || escapeTelegramHtml(post.text).slice(0, 3500), { parse_mode: "HTML" });
 }
-
 /** Verifies the currently configured bot can actually publish to this channel. */
 export async function assertBotCanPostToChannel(chatId: number, username?: string | null): Promise<void> {
   const me = await bot.api.getMe();
