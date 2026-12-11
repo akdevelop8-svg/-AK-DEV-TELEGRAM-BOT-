@@ -598,7 +598,7 @@ bot.command("start", async (ctx) => {
     try {
       await ctx.replyWithPhoto(logoUrl, {
         caption: t(language, "welcome"),
-        parse_mode: "Markdown",
+        parse_mode: "HTML",
         reply_markup: menu,
       });
       return;
@@ -606,7 +606,7 @@ bot.command("start", async (ctx) => {
       console.error("Bot logo delivery failed:", safeErrorText(error));
     }
   }
-  await ctx.reply(t(language, "welcome"), { parse_mode: "Markdown", reply_markup: menu });
+  await ctx.reply(t(language, "welcome"), { parse_mode: "HTML", reply_markup: menu });
 });
 
 async function sendWebsitePricing(ctx: any, language: Language): Promise<void> {
