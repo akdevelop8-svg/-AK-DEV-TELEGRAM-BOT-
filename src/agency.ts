@@ -532,6 +532,39 @@ export function registerAgencyFeatures(bot: any): void {
           : [];
         await ctx.replyWithChatAction("typing").catch(() => undefined);
         try {
+          // Direct image prompts bypass text generation so exhausted text quota does not block Image Studio.
+          if (inferredImageRequest || session.payload?.mode === "image") {
+            const imageAnswer = language === "am" ? "🎨 የጠየቁትን ስዕላዊ ማብራሪያ አዘጋጅቻለሁ።" : "🎨 Here is a visual preview for your request.";
+            let reserved = false;
+            try {
+              const allowed = await consumeAiGenerationQuota(user.id, "image_generations", 3);
+              if (!allowed) {
+                await ctx.reply(language === "am" ? "⏳ የዕለቱ የምስል ገደብ (3) ተጠቅመዋል።" : "⏳ You have reached the daily image limit (3).");
+                return;
+              }
+              reserved = true;
+              await ctx.replyWithChatAction("upload_photo").catch(() => undefined);
+              let generated;
+              try { generated = await generateAssistantImage(text); }
+              catch (imageError) {
+                console.warn("Remote image generation unavailable; creating a local preview:", safeErrorText(imageError));
+                generated = await generateLocalImageFallback(text);
+              }
+              const history = [...previousHistory, { role: "customer" as const, text: text.slice(0, 1600) }, { role: "assistant" as const, text: imageAnswer }].slice(-8);
+              await setSession(user.id, "agency_assistant", { ...session.payload, history });
+              const label = generated.isVectorFallback ? "🎨 Vector / local visual preview\n\n" : "";
+              const filename = generated.mimeType.includes("jpeg") ? "ak-develop-ai.jpg" : "ak-develop-ai.png";
+              await ctx.replyWithPhoto(new InputFile(generated.buffer, filename), { caption: (label + imageAnswer).slice(0, 900) });
+            } catch (imageError) {
+              if (reserved) {
+                try { await releaseAiGenerationQuota(user.id, "image_generations"); }
+                catch (releaseError) { console.error("Could not restore failed image quota:", safeErrorText(releaseError)); }
+              }
+              console.error("Direct AI image request failed:", safeErrorText(imageError));
+              await ctx.reply(language === "am" ? "ምስሉን ማዘጋጀት አልተቻለም። ያልተሳካ ሙከራ ኮታዎን አይበላም።" : "The image could not be prepared. Your quota has been restored.");
+            }
+            return;
+          }
           const rawAnswer = await answerCustomerQuestion(text, language, previousHistory);
           const visual = extractVisualDirective(rawAnswer);
           const answer = visual.text || (language === "am" ? "ይህን ጥያቄ እየመለስኩ ነው።" : "Here is the explanation.");
@@ -558,7 +591,12 @@ export function registerAgencyFeatures(bot: any): void {
               }
               quotaReserved = true;
               const imagePrompt = visual.imagePrompt || text;
-              const generated = await generateAssistantImage(imagePrompt);
+              let generated;
+              try { generated = await generateAssistantImage(imagePrompt); }
+              catch (imageError) {
+                console.warn("Assistant visual unavailable; using local visual fallback:", safeErrorText(imageError));
+                generated = await generateLocalImageFallback(imagePrompt);
+              }
               const filename = generated.mimeType.includes("jpeg") ? "ak-develop-ai.jpg" : "ak-develop-ai.png";
               const imageCaption = generated.isVectorFallback
                 ? (language === "am" ? "🎨 AI vector ምስል\n\n" : "🎨 AI vector illustration\n\n") + answer
