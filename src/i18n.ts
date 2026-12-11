@@ -2,7 +2,7 @@ export type Language = "am" | "en";
 
 const messages = {
   en: {
-    welcome: "✨ Welcome to *AK DEVELOP™* 👋\n\n*We build. We improve. We grow.*\n\n🌐 Website Development\n🤖 Telegram Bot Development\n\nExplore our work or start your project with us.",
+    welcome: "✨ Welcome to <b>AK DEVELOP™</b> 👋\n\n<b>WE BUILD. WE IMPROVE. WE GROW.</b>\n<code>WEBSITES • WEB APPS • TELEGRAM BOTS</code>\n\nExplore our work or start a new project with us.\n\n🌐 FULL PORTFOLIO: <b><u><a href=\"https://ak-develop-portfolio-two.vercel.app/\">AK_DEV3.COM</a></u></b>",
     menu: "🚀 Choose an option below and let’s build something great:",
     services: "🧩 *Our services*\n\nChoose a service to see what is included and request a tailored quote.",
     portfolio: "🏆 *Selected work*\n\nOur latest portfolio projects will appear here. Contact us for relevant examples.",
@@ -35,7 +35,7 @@ const messages = {
     help: "Use the menu buttons to browse our work, prices and contact details, or place an order. Type /start to reopen the menu.",
   },
   am: {
-    welcome: "✨ ወደ *AK DEVELOP™* እንኳን በደህና መጡ 👋\n\n*We build. We improve. We grow.*\n\n🌐 Website Development\n🤖 Telegram Bot Development\n\nሥራዎቻችንን ይመልከቱ ወይም ፕሮጀክትዎን ይጀምሩ።",
+    welcome: "✨ ወደ <b>AK DEVELOP™</b> እንኳን በደህና መጡ 👋\n\n<b>WE BUILD. WE IMPROVE. WE GROW.</b>\n<code>WEBSITES • WEB APPS • TELEGRAM BOTS</code>\n\nስራዎቻችንን ይመልከቱ ወይም አዲስ ፕሮጀክት ይጀምሩ።\n\n🌐 FULL PORTFOLIO: <b><u><a href=\"https://ak-develop-portfolio-two.vercel.app/\">AK_DEV3.COM</a></u></b>",
     menu: "🚀 ከታች ያለውን አማራጭ ይምረጡ።",
     services: "🧩 *አገልግሎቶቻችን*\n\nዝርዝሩን እና ለእርስዎ የሚስማማ የዋጋ ጥያቄ ለማየት አንዱን ይምረጡ።",
     portfolio: "🏆 *የተመረጡ ሥራዎች*\n\nየቅርብ ጊዜ የፖርትፎሊዮ ሥራዎች እዚህ ይታያሉ።",
