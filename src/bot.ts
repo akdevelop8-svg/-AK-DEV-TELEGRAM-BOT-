@@ -696,60 +696,36 @@ bot.callbackQuery("menu:portfolio", async (ctx) => {
   const rank = (project: any) => { const i = priority.indexOf(String(project.title ?? "")); return i < 0 ? priority.length : i; };
   projects.sort((a, b) => rank(a) - rank(b) || Number(Boolean(b.featured)) - Number(Boolean(a.featured)));
   if (!projects.length) {
-    const link = config.websiteUrl ? "\n\n🌐 Portfolio: " + config.websiteUrl : "";
-    return ctx.reply(t(language, "portfolio") + "\n\n" + t(language, "noPortfolio") + link, {
-      reply_markup: keyboard([{ text: "📝 ORDER", callback_data: "menu:order", style: "success" }]) as any
-    });
+    const emptyText = language === "am"
+      ? "<b>🏆 AK DEVELOP • ፖርትፎሊዮ</b>\n\nእስካሁን ይፋዊ ፕሮጀክት አልተጨመረም።\n\n🌐 ሙሉ ፖርትፎሊዮ: " + portfolioShowcaseLink
+      : "<b>🏆 AK DEVELOP • PORTFOLIO</b>\n\nNo public projects have been added yet.\n\n🌐 Full portfolio: " + portfolioShowcaseLink;
+    return ctx.reply(emptyText, { parse_mode: "HTML", reply_markup: keyboard([{ text: "📝 ORDER", callback_data: "menu:order", style: "success" }]) as any });
   }
-
-  const chatId = ctx.chat?.id ?? ctx.from!.id;
-  // Send all available covers as Telegram albums through the raw API. This deliberately
-  // bypasses the single-message cleanup middleware that previously removed earlier cards.
-  const media = projects.filter((project) => project.cover_url).map((project) => ({
-    type: "photo" as const,
-    media: String(project.cover_url),
-    caption: [
-      (project.featured ? "⭐ FEATURED • " : "🚀 ") + safeText(project.title).slice(0, 90),
-      safeText(project.category).slice(0, 55),
-      safeText(project.description).replace(/\s+/g, " ").slice(0, 280)
-    ].filter(Boolean).join("\n\n").slice(0, 1000)
-  }));
-  for (let i = 0; i < media.length; i += 10) {
-    const batch = media.slice(i, i + 10);
-    try {
-      if (batch.length === 1) await bot.api.sendPhoto(chatId, batch[0].media, { caption: batch[0].caption });
-      else await bot.api.sendMediaGroup(chatId, batch as any);
-    } catch (error) {
-      console.warn("Portfolio album failed; sending available covers separately:", safeErrorText(error));
-      for (const item of batch) {
-        try { await bot.api.sendPhoto(chatId, item.media, { caption: item.caption }); }
-        catch (photoError) { console.warn("Portfolio cover unavailable:", safeErrorText(photoError)); }
-      }
-    }
-  }
-
-  const lines = projects.map((project, index) => {
-    const title = safeText(project.title).slice(0, 90);
-    const category = safeText(project.category).slice(0, 55);
-    const description = safeText(project.description).replace(/\s+/g, " ").slice(0, 125);
-    return (index + 1) + ". " + (project.featured ? "⭐ " : "🚀 ") + title +
-      (category ? "\n   🏷 " + category : "") +
-      (description ? "\n   " + description : "");
+  const blocks = projects.map((project, index) => {
+    const title = escapeTelegramHtml(safeText(project.title).slice(0, 110));
+    const category = escapeTelegramHtml(safeText(project.category).slice(0, 60));
+    const description = escapeTelegramHtml(safeText(project.description).replace(/\s+/g, " ").slice(0, 220));
+    return "<b>" + (index + 1) + ". " + (project.featured ? "⭐ " : "🚀 ") + title + "</b>" +
+      (category ? "\n<code>" + category + "</code>" : "") + (description ? "\n" + description : "");
   });
   const rows: any[][] = [];
-  projects.forEach((project, index) => {
+  for (const project of projects) {
     const links: any[] = [];
-    if (project.demo_url) links.push({ text: "🌐 " + (index + 1) + " Demo", url: String(project.demo_url) });
+    if (project.demo_url) {
+      const websiteName = safeText(project.title).replace(/\s+/g, " ").trim().slice(0, 55) || "Website";
+      links.push({ text: "🌐 " + websiteName, url: String(project.demo_url) });
+    }
     if (project.video_url) links.push({ text: "🎬 Video", url: String(project.video_url) });
-    if (project.repository_url) links.push({ text: "💻 Code", url: String(project.repository_url) });
+    if (project.repository_url) links.push({ text: "💻 Source", url: String(project.repository_url) });
     if (links.length) rows.push(links);
-  });
+  }
   rows.push([{ text: language === "am" ? "📝 ፕሮጀክት ይዘዙ" : "📝 Start a project", callback_data: "menu:order", style: "success" }]);
   rows.push([{ text: language === "am" ? "🏠 ዋና ምናሌ" : "🏠 Main menu", callback_data: "menu:home" }]);
   const heading = language === "am"
-    ? "🏆 AK DEVELOP • ሁሉም ፕሮጀክቶች\n" + projects.length + " ፕሮጀክቶች በአንድ ላይ። ነባር ፕሮጀክቶች አልተሰረዙም።"
-    : "🏆 AK DEVELOP • ALL PROJECTS\n" + projects.length + " projects shown together. Existing portfolio records are preserved.";
-  await ctx.reply(heading + "\n\n" + lines.join("\n\n"), { reply_markup: { inline_keyboard: rows } as any });
+    ? "<b>🏆 AK DEVELOP • ሁሉም ፕሮጀክቶች</b>\n<code>" + projects.length + " PROJECTS • COMPLETE SHOWCASE</code>\n\nየድረ-ገጾቹ ስም በቁልፎቹ ላይ ተቀምጧል።"
+    : "<b>🏆 AK DEVELOP • ALL PROJECTS</b>\n<code>" + projects.length + " PROJECTS • COMPLETE SHOWCASE</code>\n\nWebsite names are used as the link labels below.";
+  const text = heading + "\n\n" + blocks.join("\n\n") + "\n\n🌐 FULL PORTFOLIO: " + portfolioShowcaseLink;
+  await ctx.reply(text, { parse_mode: "HTML", reply_markup: { inline_keyboard: rows } as any });
 });
 bot.callbackQuery("menu:order", async (ctx) => {
   await ctx.answerCallbackQuery();
