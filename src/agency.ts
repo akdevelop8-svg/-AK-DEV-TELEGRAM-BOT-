@@ -177,6 +177,26 @@ async function generateGeminiAnswer(
   });
 }
 
+/** No-provider-cost visual fallback for times when all Gemini image/text models are quota-limited. */
+export async function generateLocalImageFallback(question: string, aspectRatio: "1:1" | "16:9" = "1:1"): Promise<{ buffer: Buffer; mimeType: string; isVectorFallback: boolean }> {
+  const width = aspectRatio === "16:9" ? 1600 : 1024;
+  const height = aspectRatio === "16:9" ? 900 : 1024;
+  const title = question.replace(/\s+/g, " ").trim().slice(0, 150)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + width + "\" height=\"" + height + "\" viewBox=\"0 0 " + width + " " + height + "\">" +
+    "<defs><linearGradient id=\"bg\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop stop-color=\"#07152f\"/><stop offset=\"1\" stop-color=\"#312e81\"/></linearGradient></defs>" +
+    "<rect width=\"100%\" height=\"100%\" fill=\"url(#bg)\"/><circle cx=\"" + (width - 170) + "\" cy=\"150\" r=\"210\" fill=\"#2563eb\" opacity=\".18\"/>" +
+    "<rect x=\"48\" y=\"48\" width=\"" + (width - 96) + "\" height=\"" + (height - 96) + "\" rx=\"36\" fill=\"#fff\" fill-opacity=\".06\" stroke=\"#bfdbfe\" stroke-opacity=\".3\"/>" +
+    "<text x=\"90\" y=\"130\" fill=\"#bfdbfe\" font-family=\"Arial,sans-serif\" font-size=\"28\" font-weight=\"bold\">AK DEVELOP • VISUAL STUDIO</text>" +
+    "<text x=\"90\" y=\"245\" fill=\"#34d399\" font-family=\"Arial,sans-serif\" font-size=\"22\" letter-spacing=\"4\">VISUAL PREVIEW</text>" +
+    "<text x=\"90\" y=\"350\" fill=\"#fff\" font-family=\"Arial,sans-serif\" font-size=\"46\" font-weight=\"bold\">" + title + "</text>" +
+    "<circle cx=\"" + Math.round(width * .72) + "\" cy=\"" + Math.round(height * .60) + "\" r=\"130\" fill=\"none\" stroke=\"#93c5fd\" stroke-width=\"8\"/>" +
+    "<path d=\"M" + Math.round(width * .61) + " " + Math.round(height * .62) + " l70 -80 l55 55 l110 -135\" fill=\"none\" stroke=\"#34d399\" stroke-width=\"14\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" +
+    "<text x=\"90\" y=\"" + (height - 100) + "\" fill=\"#cbd5e1\" font-family=\"Arial,sans-serif\" font-size=\"22\">Local artwork fallback • AI quota unavailable</text></svg>";
+  const buffer = await sharp(Buffer.from(svg, "utf8"), { density: 144 }).png().toBuffer();
+  if (!buffer.length || buffer.length > 9 * 1024 * 1024) throw new Error("LOCAL_IMAGE_SIZE_INVALID");
+  return { buffer, mimeType: "image/png", isVectorFallback: true };
+}
 export async function generateAssistantImage(
   question: string,
   aspectRatio: "1:1" | "16:9" = "1:1",
