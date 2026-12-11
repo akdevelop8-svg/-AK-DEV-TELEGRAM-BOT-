@@ -981,7 +981,7 @@ bot.callbackQuery("admin:channels", async (ctx) => {
     }
     rows.push([{ text: "⬅ Admin panel", callback_data: "admin:panel" }]);
     const note = channels.length
-      ? "The bot publishes 6 AI-written posts per day to active channels: 2 AK DEVELOP promotions, 2 technology news updates and 2 coding tutorials."
+      ? "The bot publishes 3 scheduled posts per day: one AK DEVELOP promotion, one practical technology insight and one coding tip. Built-in content and local artwork are used when AI quotas are exhausted."
       : "No channels are registered. Add your channel after giving the bot administrator permission to Post Messages.";
     await ctx.reply(`📣 CHANNEL PUBLISHING\n\n${note}`, { reply_markup: { inline_keyboard: rows } as any });
   } catch (error) {
