@@ -36,7 +36,7 @@ import {
 import { cancelKeyboard, homeKeyboard, keyboard, languageKeyboard, submitOrderKeyboard } from "./keyboards.js";
 import { t, type Language } from "./i18n.js";
 import { formatWebsitePricing, getWebsitePackage, websitePackages } from "./pricing.js";
-import { generateAssistantImage, registerAgencyFeatures } from "./agency.js";
+import { generateAssistantImage, generateLocalImageFallback, registerAgencyFeatures } from "./agency.js";
 
 export const bot = new Bot(config.botToken);
 const localLanguages = new Map<number, Language>();
@@ -289,6 +289,33 @@ function formatTelegramPost(value: string): string {
   return chunks.join("").trim();
 }
 
+function buildOfflineChannelPost(postType: number, postsCount: number): string {
+  const round = Math.floor(postsCount / 3) % 3;
+  if (postType === 0) {
+    const posts = [
+      "🚀 DIGITAL GROWTH WITH AK DEVELOP\n\nA strong digital presence begins with a clear, useful experience. AK DEVELOP builds responsive websites, web applications and Telegram bots that help businesses connect with customers.\n\nHave an idea? Contact @ak_develop2 to discuss your project.",
+      "✨ TURN YOUR IDEA INTO A WORKING PRODUCT\n\nFrom business websites to practical Telegram automation, AK DEVELOP focuses on clean design, useful features and reliable user journeys.\n\nProject enquiries: @ak_develop2",
+      "🌐 YOUR BUSINESS DESERVES A CLEAR ONLINE HOME\n\nAK DEVELOP creates websites, web apps and Telegram bot experiences with clear navigation and useful features.\n\nContact @ak_develop2 to discuss your project."
+    ];
+    return posts[round];
+  }
+  if (postType === 1) {
+    const posts = [
+      "💡 PRACTICAL WEB INSIGHT\n\nA useful website should make its main action obvious. Give visitors a clear headline, simple navigation, readable content and one strong next step. Test the layout on a phone before polishing desktop details.",
+      "🛡️ PRACTICAL SECURITY TIP\n\nUse unique passwords, keep dependencies updated, validate input on the server and never place private API keys in browser code. Small security habits make a real difference.",
+      "⚡ PERFORMANCE TIP\n\nCompress images, avoid loading scripts a page does not need and keep layouts simple. Faster pages are easier to use, especially on mobile networks."
+    ];
+    return posts[round];
+  }
+  const fence = String.fromCharCode(96).repeat(3);
+  const snippets = [
+    ["🧑‍💻 CODING TIP: RESPONSIVE CSS", "A flexible grid adapts to different screens:", "css", ".cards {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));\n  gap: 1rem;\n}"],
+    ["🧑‍💻 CODING TIP: SAFE INPUT", "Validate and limit user input before using it:", "javascript", "function cleanName(value) {\n  return String(value ?? \"\").trim().slice(0, 80);\n}"],
+    ["🧑‍💻 CODING TIP: SEMANTIC HTML", "Use semantic elements to describe page structure:", "html", "<main>\n  <h1>Welcome</h1>\n  <p>Build something useful.</p>\n</main>"]
+  ];
+  const item = snippets[round];
+  return item[0] + "\n\n" + item[1] + "\n\n" + fence + item[2] + "\n" + item[3] + "\n" + fence;
+}
 export async function generateChannelPost(postsCount: number, lastTopic: string | null): Promise<GeneratedChannelPost> {
   const postType = postsCount % 3; // 0 = promotion, 1 = technology news, 2 = code
   const promotional = postType === 0;
@@ -305,18 +332,18 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     promotional
       ? "POST CATEGORY: AK DEVELOP PROMOTION. Naturally showcase AK DEVELOP's website development and Telegram bot development services. Invite readers to contact @ak_develop2 for a project quote. Do not invent prices or guarantees."
       : technologyNews
-        ? "POST CATEGORY: TECHNOLOGY NEWS. Use Google Search grounding to find a genuine recent development in technology, smartphones, computers, AI or software. Report the actual event with its publisher/source name and source URL when available. Prefer verifiable named announcements and dates. Never fabricate breaking news, product launches, statistics or sources; if search finds no suitable recent event, say so and write a clearly labelled broader industry update instead of fake breaking news."
+        ? "POST CATEGORY: EVERGREEN TECHNOLOGY INSIGHT. Give a practical web, software, AI-literacy or digital-security tip. Do not present it as breaking news and do not invent current events."
         : "POST CATEGORY: CODING. Teach one practical programming concept with a short, syntactically correct fenced code example, a language label and a clear explanation. Do not write a promotion or general technology news.",
   ].join(" ");
   const prompt = [
     promotional ? "Create an engaging AK DEVELOP promotional channel post in English."
-      : technologyNews ? "Create a technology news channel post in English with a relevant headline and accurate context."
+      : technologyNews ? "Create a practical evergreen technology insight post in English."
       : "Create a practical coding tutorial post in English with a short fenced code snippet.",
     lastTopic ? `Avoid repeating this recent topic: ${lastTopic}.` : "Choose a clear, useful topic.",
     codePostSlot ? "Include one short fenced code block with a language label. Return only the final post."
       : "Do not include code snippets in this post. Return only the final post.",
   ].join("\n");
-  let text = (await generateChannelPostText(prompt, systemInstruction, technologyNews)).slice(0, 900);
+  let text = "";\n  try {\n    text = (await generateChannelPostText(prompt, systemInstruction, false)).slice(0, 900);\n  } catch (error) {\n    console.warn("Channel text AI unavailable; using built-in channel content:", safeErrorText(error));\n    text = buildOfflineChannelPost(postType, postsCount).slice(0, 900);\n  }
   const topic = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.replace(/^[:#*`🎯📌✨🚀💡🧠🛠️📣\s]+/, "").slice(0, 180) || "AK DEVELOP technology post";
   let codePost = /\x60\x60\x60[\s\S]*?\x60\x60\x60/.test(text);
   if (codePostSlot && !codePost) {
@@ -337,7 +364,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     "Post headline: " + topic,
     "Post content: " + text.slice(0, 800),
   ].join("\n");
-  const generated = await generateAssistantImage(imagePrompt, "16:9");
+  let generated: { buffer: Buffer; mimeType: string; isVectorFallback?: boolean };\n  try {\n    generated = await generateAssistantImage(imagePrompt, "16:9");\n  } catch (error) {\n    console.warn("Channel image AI unavailable; using local artwork:", safeErrorText(error));\n    generated = await generateLocalImageFallback(imagePrompt, "16:9");\n  }
   return {
     text,
     topic,
@@ -359,7 +386,7 @@ export async function sendGeneratedChannelPost(chatId: number, post: GeneratedCh
       ? "ak-develop-channel.webp"
       : "ak-develop-channel.png";
   await bot.api.sendPhoto(chatId, new InputFile(post.image, filename), {
-    caption: formatTelegramPost((post.imageIsVector ? "🎨 AI vector illustration\n\n" : "") + post.text).slice(0, 1000),
+    caption: formatTelegramPost((post.imageIsVector ? "🎨 Vector artwork\n\n" : "") + post.text).slice(0, 1000),
     parse_mode: "HTML",
   });
 }
