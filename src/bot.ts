@@ -1072,7 +1072,7 @@ bot.callbackQuery(/^admin:channel_post_now:(-100\\d+)$/, async (ctx) => {
             ? "Telegram rate-limited the bot. Please retry after a short pause."
             : /gemini|quota|rate.limit/.test(lower)
               ? "The AI provider is temporarily unavailable. Please retry; the channel has not received a new post."
-              : detail || "An unknown error occurred. Check the Vercel runtime log for diagnostic details.",
+              : detail || "An unknown error occurred. Check the Vercel runtime log for diagnostic details.";
     return ctx.reply("⚠️ <b>PUBLISH FAILED</b>\n\nReason: " + safeText(friendly), { parse_mode: "HTML" });
   }
   // If delivery succeeded but the tracking write fails, do not report a false publish failure.
