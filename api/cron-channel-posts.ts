@@ -41,7 +41,11 @@ export default async function handler(req: RequestWithHeaders, res: ServerRespon
         await assertBotCanPostToChannel(channel.chat_id, channel.username);
         publishable.push(channel);
       } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
+        const detail = (() => {
+          if (error instanceof Error && error.message && error.message !== "[object Object]") return error.message;
+          try { return JSON.stringify(error, Object.getOwnPropertyNames(Object(error))); }
+          catch { return "Unknown publishing error"; }
+        })();
         if (detail.startsWith("CHANNEL_ACCESS_MISSING") || detail.startsWith("CHANNEL_POST_PERMISSION_MISSING")) {
           await setBotChannelEnabled(channel.chat_id, false);
           paused += 1;
@@ -66,12 +70,29 @@ export default async function handler(req: RequestWithHeaders, res: ServerRespon
       for (const channel of publishable) {
         try {
           await sendGeneratedChannelPost(channel.chat_id, post);
-          await markBotChannelPublished(channel.chat_id, post.topic);
           posted += 1;
-          results.push({ channel: channel.chat_title, status: "posted_with_image" });
+          try {
+            await markBotChannelPublished(channel.chat_id, post.topic);
+            results.push({ channel: channel.chat_title, status: "posted" });
+          } catch (trackingError) {
+            const trackingDetail = trackingError instanceof Error ? trackingError.message : (() => {
+              try { return JSON.stringify(trackingError, Object.getOwnPropertyNames(Object(trackingError))); }
+              catch { return "Unknown tracking error"; }
+            })();
+            console.error(`Channel post sent but tracking update failed for ${channel.chat_id}:`, trackingDetail.slice(0, 500));
+            results.push({ channel: channel.chat_title, status: "posted_tracking_update_failed" });
+            for (const adminId of config.adminIds) {
+              try { await bot.api.sendMessage(adminId, `✅ Post sent to "${channel.chat_title}", but the publish counter could not be updated. Please check the channel manager.`); }
+              catch { console.error("Could not notify admin about post tracking issue."); }
+            }
+          }
         } catch (error) {
           failed += 1;
-          const detail = error instanceof Error ? error.message : String(error);
+          const detail = (() => {
+          if (error instanceof Error && error.message && error.message !== "[object Object]") return error.message;
+          try { return JSON.stringify(error, Object.getOwnPropertyNames(Object(error))); }
+          catch { return "Unknown publishing error"; }
+        })();
           results.push({ channel: channel.chat_title, status: "failed" });
           console.error(`Scheduled channel post failed for ${channel.chat_id}:`, detail.slice(0, 500));
           for (const adminId of config.adminIds) {
@@ -90,7 +111,11 @@ export default async function handler(req: RequestWithHeaders, res: ServerRespon
     res.end(JSON.stringify({ ok: failed === 0, processed: dueChannels.length, posted, paused, failed, results }));
 
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = (() => {
+          if (error instanceof Error && error.message && error.message !== "[object Object]") return error.message;
+          try { return JSON.stringify(error, Object.getOwnPropertyNames(Object(error))); }
+          catch { return "Unknown publishing error"; }
+        })();
     console.error("Scheduled channel publishing failed:", detail.slice(0, 500));
     for (const adminId of config.adminIds) {
       try {
