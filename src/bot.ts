@@ -40,6 +40,8 @@ import { generateAssistantImage, generateLocalImageFallback, registerAgencyFeatu
 
 export const bot = new Bot(config.botToken);
 const localLanguages = new Map<number, Language>();
+const PORTFOLIO_SHOWCASE_URL = "https://ak-develop-portfolio-two.vercel.app/";
+const portfolioShowcaseLink = '<b><u><a href="' + PORTFOLIO_SHOWCASE_URL + '">AK_DEV3.COM</a></u></b>';
 
 // Keep the public command menu short. /admin remains callable only by configured admins,
 // but is deliberately omitted from every public command list.
@@ -197,17 +199,35 @@ bot.use(async (ctx: any, next: () => Promise<void>) => {
 registerAgencyFeatures(bot);
 
 function safeErrorText(error: unknown): string {
-  const raw = error instanceof Error
-    ? error.message
-    : error && typeof error === "object" && "description" in error
-      ? String((error as { description?: unknown }).description ?? "Telegram API error")
-      : String(error);
-  return raw
-    .replace(/bot\d+:[A-Za-z0-9_-]+/g, "bot[REDACTED]")
+  const flatten = (value: unknown, depth = 0): unknown => {
+    if (depth > 3) return "[nested]";
+    if (value instanceof Error) {
+      const out: Record<string, unknown> = { name: value.name, message: value.message };
+      for (const key of Object.getOwnPropertyNames(value)) {
+        if (key === "stack") continue;
+        try { out[key] = (value as any)[key]; } catch { /* ignore */ }
+      }
+      return out;
+    }
+    if (Array.isArray(value)) return value.slice(0, 8).map((item) => flatten(item, depth + 1));
+    if (value && typeof value === "object") {
+      const out: Record<string, unknown> = {};
+      for (const key of Object.keys(value as Record<string, unknown>).slice(0, 24)) {
+        try { out[key] = flatten((value as Record<string, unknown>)[key], depth + 1); } catch { /* ignore */ }
+      }
+      return out;
+    }
+    return value;
+  };
+  let raw = error instanceof Error ? error.message : String(error ?? "Unknown error");
+  if (!raw || raw === "[object Object]") {
+    try { raw = JSON.stringify(flatten(error)) || "Unknown error"; }
+    catch { raw = "Unknown error (details could not be serialized)"; }
+  }
+  return raw.replace(/bot\d+:[A-Za-z0-9_-]+/g, "bot[REDACTED]")
     .replace(/(?:x-goog-api-key|authorization|api[_-]?key|token)\s*[:=]\s*[^\s,;]+/gi, "secret=[REDACTED]")
-    .slice(0, 500);
+    .slice(0, 900);
 }
-
 const isAdmin = (telegramId: number): boolean => config.adminIds.includes(telegramId);
 const safeText = (value: unknown): string => String(value ?? "").replace(/[<>]/g, "").slice(0, 3500);
 const serviceFallback: Record<string, { en: string; am: string; descriptionEn: string; descriptionAm: string }> = {
@@ -430,7 +450,8 @@ export async function assertBotCanPostToChannel(chatId: number, username?: strin
 }
 
 async function replyHome(ctx: any, language: Language): Promise<void> {
-  await ctx.reply(t(language, "menu"), { reply_markup: homeKeyboard(language) as any });
+  const message = t(language, "menu") + "\n\n🌐 FULL PORTFOLIO: " + portfolioShowcaseLink;
+  await ctx.reply(message, { parse_mode: "HTML", reply_markup: homeKeyboard(language) as any });
 }
 
 async function showAdminPanel(ctx: any, language: Language): Promise<void> {
