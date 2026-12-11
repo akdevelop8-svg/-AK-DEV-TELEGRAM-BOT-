@@ -343,7 +343,13 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     codePostSlot ? "Include one short fenced code block with a language label. Return only the final post."
       : "Do not include code snippets in this post. Return only the final post.",
   ].join("\n");
-  let text = "";\n  try {\n    text = (await generateChannelPostText(prompt, systemInstruction, false)).slice(0, 900);\n  } catch (error) {\n    console.warn("Channel text AI unavailable; using built-in channel content:", safeErrorText(error));\n    text = buildOfflineChannelPost(postType, postsCount).slice(0, 900);\n  }
+  let text = "";
+  try {
+    text = (await generateChannelPostText(prompt, systemInstruction, false)).slice(0, 900);
+  } catch (error) {
+    console.warn("Channel text AI unavailable; using built-in channel content:", safeErrorText(error));
+    text = buildOfflineChannelPost(postType, postsCount).slice(0, 900);
+  }
   const topic = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.replace(/^[:#*`🎯📌✨🚀💡🧠🛠️📣\s]+/, "").slice(0, 180) || "AK DEVELOP technology post";
   let codePost = /\x60\x60\x60[\s\S]*?\x60\x60\x60/.test(text);
   if (codePostSlot && !codePost) {
@@ -364,7 +370,13 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
     "Post headline: " + topic,
     "Post content: " + text.slice(0, 800),
   ].join("\n");
-  let generated: { buffer: Buffer; mimeType: string; isVectorFallback?: boolean };\n  try {\n    generated = await generateAssistantImage(imagePrompt, "16:9");\n  } catch (error) {\n    console.warn("Channel image AI unavailable; using local artwork:", safeErrorText(error));\n    generated = await generateLocalImageFallback(imagePrompt, "16:9");\n  }
+  let generated: { buffer: Buffer; mimeType: string; isVectorFallback?: boolean };
+  try {
+    generated = await generateAssistantImage(imagePrompt, "16:9");
+  } catch (error) {
+    console.warn("Channel image AI unavailable; using local artwork:", safeErrorText(error));
+    generated = await generateLocalImageFallback(imagePrompt, "16:9");
+  }
   return {
     text,
     topic,
