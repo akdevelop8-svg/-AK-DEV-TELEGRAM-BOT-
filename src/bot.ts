@@ -954,7 +954,7 @@ bot.callbackQuery("admin:project_add", async (ctx) => {
   if (!databaseReady()) return ctx.reply(t(await languageFor(ctx.from!.id), "noDatabase"));
   try { await setSession(ctx.from!.id, "admin_project_create", { step: "title" }); }
   catch (error) { console.error("Portfolio wizard start failed:", safeErrorText(error)); return ctx.reply("Could not start the portfolio wizard. Please try again."); }
-  await ctx.reply("➕ ADD PORTFOLIO PROJECT\n\nStep 1/7 — Send the project title. Optional cover, video and repository fields can be skipped with -.", {
+  await ctx.reply("➕ ADD PORTFOLIO PROJECT\n\nStep 1/6 — Send the project / website name.", {
     reply_markup: keyboard([{ text: "✖ Cancel", callback_data: "flow:cancel" }]) as any,
   });
 });
@@ -1156,20 +1156,16 @@ bot.callbackQuery(/^admin:quote:([0-9a-f-]{36})$/i, async (ctx) => {
 
 bot.on("message:photo", async (ctx, next) => {
   if (!ctx.from || ctx.chat.type !== "private" || !isAdmin(ctx.from.id) || !databaseReady()) return next();
-  let session;
-  try { session = await getSession(ctx.from.id); }
-  catch (error) {
-    console.error("Portfolio cover session lookup failed:", safeErrorText(error));
-    return ctx.reply("Could not read the portfolio wizard. Please try again.");
-  }
-  if (session?.state !== "admin_project_create" || String(session.payload.step ?? "") !== "cover") return next();
-  const photo = ctx.message.photo[ctx.message.photo.length - 1];
-  if (!photo?.file_id) return ctx.reply("I could not read that photo. Please upload it again.");
-  const payload = { ...session.payload, cover_url: photo.file_id, step: "demo" };
-  await setSession(ctx.from.id, "admin_project_create", payload);
-  await ctx.reply("✅ Cover image saved. Step 5/6 — Send the live demo URL, or - if there is no public demo.");
+  try {
+    const session = await getSession(ctx.from.id);
+    if (session?.state === "admin_project_create" && String(session.payload.step ?? "") === "cover") {
+      await setSession(ctx.from.id, "admin_project_create", { ...session.payload, cover_url: null, step: "demo" });
+      await ctx.reply("Portfolio images are no longer requested. Step 4/6 — Send the live website URL, or - to skip.");
+      return;
+    }
+  } catch (error) { console.error("Legacy portfolio image-step migration failed:", safeErrorText(error)); }
+  return next();
 });
-
 bot.on("message:text", async (ctx) => {
   if (!ctx.from) return;
   const text = ctx.message.text.trim();
@@ -1246,43 +1242,44 @@ bot.on("message:text", async (ctx) => {
       payload.title = text.slice(0, 120);
       payload.step = "description";
       await setSession(ctx.from!.id, "admin_project_create", payload);
-      return ctx.reply("Step 2/7 — Send a clear project description.");
+      return ctx.reply("Step 2/6 — Send a clear project description.");
     }
     if (step === "description") {
       if (text.length < 10 || text.length > 1000) return ctx.reply("Please send a description between 10 and 1,000 characters.");
       payload.description = text.slice(0, 1000);
       payload.step = "category";
       await setSession(ctx.from!.id, "admin_project_create", payload);
-      return ctx.reply("Step 3/7 — Send the category, for example Website, Web App, Telegram Bot or UI/UX.");
+      return ctx.reply("Step 3/6 — Send the category, for example Website, Web App, Telegram Bot or UI/UX.");
     }
     if (step === "category") {
       if (text.length < 2 || text.length > 50) return ctx.reply("Please send a category (2–50 characters).");
       payload.category = text.slice(0, 50);
-      payload.step = "cover";
-      await setSession(ctx.from!.id, "admin_project_create", payload);
-      return ctx.reply("Step 4/7 — Upload a cover photo, send a direct HTTPS image URL, or send - to skip.");
-    }
-    if (step === "cover") {
-      if (skip) payload.cover_url = null;
-      else if (isHttpsUrl(text)) payload.cover_url = text;
-      else return ctx.reply("Upload a cover photo, send a direct HTTPS image URL, or send - to skip.");
       payload.step = "demo";
       await setSession(ctx.from!.id, "admin_project_create", payload);
-      return ctx.reply("Step 5/7 — Send the live demo URL, or - to skip.");
+      return ctx.reply("Step 4/6 — Send the live website URL, or - if this project has no public website.");
+    }
+    if (step === "cover") {
+      // Upgrade old sessions without asking for or retaining a portfolio image.
+      payload.cover_url = null;
+      if (!skip && !isHttpsUrl(text)) return ctx.reply("A portfolio image is no longer needed. Send the live website URL, or - to skip.");
+      payload.demo_url = skip ? null : text;
+      payload.step = "video";
+      await setSession(ctx.from!.id, "admin_project_create", payload);
+      return ctx.reply("Step 5/6 — Send a project video URL, or - to skip.");
     }
     if (step === "demo") {
       if (!skip && !isHttpsUrl(text)) return ctx.reply("Please send a valid HTTPS demo URL or - to skip.");
       payload.demo_url = skip ? null : text;
       payload.step = "video";
       await setSession(ctx.from!.id, "admin_project_create", payload);
-      return ctx.reply("Step 6/7 — Send a project video URL, or - to skip.");
+      return ctx.reply("Step 5/6 — Send a project video URL, or - to skip.");
     }
     if (step === "video") {
       if (!skip && !isHttpsUrl(text)) return ctx.reply("Please send a valid HTTPS video URL or - to skip.");
       payload.video_url = skip ? null : text;
       payload.step = "repository";
       await setSession(ctx.from!.id, "admin_project_create", payload);
-      return ctx.reply("Step 7/7 — Send the GitHub repository URL, or - to skip.");
+      return ctx.reply("Step 6/6 — Send the GitHub repository URL, or - to skip.");
     }
     if (step === "repository") {
       if (!skip && !isHttpsUrl(text)) return ctx.reply("Please send a valid HTTPS repository URL or - to skip.");
