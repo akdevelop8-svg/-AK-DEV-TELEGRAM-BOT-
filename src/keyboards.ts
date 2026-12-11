@@ -27,10 +27,7 @@ export const homeKeyboard = (_language: "am" | "en"): InlineKeyboardMarkup =>
       { text: "🤖 AI ASSISTANT", callback_data: "menu:assistant", style: "success" },
       { text: "🎁 REFER & EARN", callback_data: "menu:referrals", style: "primary" },
     ],
-    [
-      { text: "🌐 AK_DEV3.COM", url: "https://ak-develop-portfolio-two.vercel.app/", style: "primary" },
-      { text: "📞 CONTACT", callback_data: "menu:contact", style: "danger" },
-    ],
+    [{ text: "📞 CONTACT", callback_data: "menu:contact", style: "danger" }],
   );
 
 export const languageKeyboard = (): InlineKeyboardMarkup => keyboard(
