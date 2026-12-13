@@ -1,9 +1,95 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { createPublicKey, verify as verifySignature } from "node:crypto";
 import { assertBotCanPostToChannel, bot, generateChannelPost, sendGeneratedChannelPost } from "../src/bot.js";
 import { config } from "../src/config.js";
 import { listDueBotChannels, markBotChannelPublished, setBotChannelEnabled } from "../src/db.js";
 
 type RequestWithHeaders = IncomingMessage & { headers: IncomingMessage["headers"] };
+
+const GITHUB_OIDC_ISSUER = "https://token.actions.githubusercontent.com";
+const GITHUB_OIDC_AUDIENCE = "ak-dev-channel-publisher";
+const GITHUB_REPOSITORY = "akdevelop8-svg/-AK-DEV-TELEGRAM-BOT-";
+const GITHUB_WORKFLOW_REF = "akdevelop8-svg/-AK-DEV-TELEGRAM-BOT-/.github/workflows/channel-posts.yml@refs/heads/main";
+
+let githubJwksCache: { keys: Array<Record<string, any>>; expiresAt: number } | null = null;
+
+async function getGitHubSigningKeys(): Promise<Array<Record<string, any>>> {
+  if (githubJwksCache && githubJwksCache.expiresAt > Date.now()) return githubJwksCache.keys;
+  const response = await fetch("https://token.actions.githubusercontent.com/.well-known/jwks");
+  if (!response.ok) throw new Error("Could not load GitHub Actions signing keys.");
+  const body = await response.json() as { keys?: Array<Record<string, any>> };
+  if (!Array.isArray(body.keys) || body.keys.length === 0) throw new Error("GitHub Actions signing keys are unavailable.");
+  githubJwksCache = { keys: body.keys, expiresAt: Date.now() + 5 * 60 * 1000 };
+  return body.keys;
+}
+
+async function verifyGitHubActionsToken(token: string): Promise<boolean> {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return false;
+    const header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8")) as { alg?: string; kid?: string };
+    const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as {
+      iss?: string;
+      aud?: string | string[];
+      exp?: number;
+      nbf?: number;
+      repository?: string;
+      ref?: string;
+      workflow_ref?: string;
+      event_name?: string;
+    };
+
+    const now = Math.floor(Date.now() / 1000);
+    const audienceMatches = Array.isArray(claims.aud)
+      ? claims.aud.includes(GITHUB_OIDC_AUDIENCE)
+      : claims.aud === GITHUB_OIDC_AUDIENCE;
+    if (
+      header.alg !== "RS256" ||
+      !header.kid ||
+      claims.iss !== GITHUB_OIDC_ISSUER ||
+      !audienceMatches ||
+      typeof claims.exp !== "number" ||
+      claims.exp <= now ||
+      (typeof claims.nbf === "number" && claims.nbf > now + 30) ||
+      claims.repository !== GITHUB_REPOSITORY ||
+      claims.ref !== "refs/heads/main" ||
+      claims.workflow_ref !== GITHUB_WORKFLOW_REF ||
+      (claims.event_name !== "schedule" && claims.event_name !== "workflow_dispatch")
+    ) return false;
+
+    let keys = await getGitHubSigningKeys();
+    let jwk = keys.find((key) => key.kid === header.kid);
+    if (!jwk) {
+      githubJwksCache = null;
+      keys = await getGitHubSigningKeys();
+      jwk = keys.find((key) => key.kid === header.kid);
+    }
+    if (!jwk) return false;
+
+    const publicKey = createPublicKey({ key: jwk as any, format: "jwk" });
+    return verifySignature(
+      "RSA-SHA256",
+      Buffer.from(parts[0] + "." + parts[1]),
+      publicKey,
+      Buffer.from(parts[2], "base64url"),
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function isAuthorizedCronRequest(req: RequestWithHeaders): Promise<boolean> {
+  const authorization = req.headers.authorization;
+  const token = typeof authorization === "string" && authorization.startsWith("Bearer ")
+    ? authorization.slice(7).trim()
+    : "";
+  if (!token) return false;
+
+  const configuredSecret = process.env.CRON_SECRET?.trim();
+  if (configuredSecret && token === configuredSecret) return true;
+  return verifyGitHubActionsToken(token);
+}
+
 
 export default async function handler(req: RequestWithHeaders, res: ServerResponse): Promise<void> {
   if (req.method !== "GET" && req.method !== "POST") {
@@ -13,8 +99,7 @@ export default async function handler(req: RequestWithHeaders, res: ServerRespon
     return;
   }
 
-  const secret = process.env.CRON_SECRET?.trim();
-  if (!secret || req.headers.authorization !== `Bearer ${secret}`) {
+  if (!(await isAuthorizedCronRequest(req))) {
     res.statusCode = 401;
     res.end(JSON.stringify({ ok: false, error: "Unauthorized" }));
     return;
