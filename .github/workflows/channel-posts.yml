@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: ak-develop-channel-publishing
@@ -19,16 +20,19 @@ jobs:
     timeout-minutes: 2
     steps:
       - name: Publish the next scheduled channel post
-        env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        shell: bash
         run: |
-          if [ -z "$CRON_SECRET" ]; then
-            echo "::error::Repository secret CRON_SECRET is not configured."
-            exit 1
-          fi
+          set -euo pipefail
+          token_response="$(curl --fail-with-body --silent --show-error --max-time 15 \
+            --get \
+            --data-urlencode "audience=ak-dev-channel-publisher" \
+            --header "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL")"
+          github_oidc_token="$(printf '%s' "$token_response" | jq -er '.value')"
+          echo "::add-mask::$github_oidc_token"
           curl --fail-with-body --silent --show-error --max-time 55 \
             --request POST \
-            --header "Authorization: Bearer $CRON_SECRET" \
+            --header "Authorization: Bearer $github_oidc_token" \
             --header "Content-Type: application/json" \
             --data '{"source":"github-actions"}' \
             https://ak-dev-telegram-bot.vercel.app/api/cron-channel-posts
