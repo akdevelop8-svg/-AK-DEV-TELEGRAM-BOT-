@@ -299,7 +299,7 @@ function formatTelegramPost(value: string): string {
   const limit = 980;
   let output = "";
   const appendEscaped = (raw: string, budget: number): { value: string; complete: boolean } => {
-    const tokens = escapeTelegramHtml(raw).match(/&(?:amp|lt|gt);|[\\s\\S]/g) ?? [];
+    const tokens = escapeTelegramHtml(raw).match(/&(?:amp|lt|gt);|[\s\S]/g) ?? [];
     let result = "";
     for (const token of tokens) {
       if (result.length + token.length > budget) return { value: result, complete: false };
@@ -307,7 +307,7 @@ function formatTelegramPost(value: string): string {
     }
     return { value: result, complete: true };
   };
-  const fence = /```(?:[a-zA-Z0-9_+-]+)?\\s*([\\s\\S]*?)```/g;
+  const fence = /```(?:[a-zA-Z0-9_+-]+)?\s*([\s\S]*?)```/g;
   let cursor = 0;
   for (const match of value.matchAll(fence)) {
     const index = match.index ?? 0;
@@ -356,6 +356,17 @@ function buildOfflineChannelPost(postType: number, postsCount: number): string {
   const item = snippets[round];
   return item[0] + "\n\n" + item[1] + "\n\n" + fence + item[2] + "\n" + item[3] + "\n" + fence;
 }
+function isUsableChannelPost(value: string): boolean {
+  const normalized = value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ").trim();
+  const words = normalized.match(/[A-Za-z]{2,}/g) ?? [];
+  const letters = normalized.match(/[A-Za-z]/g) ?? [];
+  const visible = normalized.replace(/\s/g, "");
+  if (normalized.length < 80 || words.length < 10 || letters.length < 40) return false;
+  if (letters.length / Math.max(visible.length, 1) < 0.3) return false;
+  if (/(.)\1{8,}/i.test(normalized) || /\\[sS]{5,}/.test(normalized)) return false;
+  return true;
+}
+
 export async function generateChannelPost(postsCount: number, lastTopic: string | null): Promise<GeneratedChannelPost> {
   const postType = postsCount % 3; // 0 = promotion, 1 = technology news, 2 = code
   const promotional = postType === 0;
@@ -385,7 +396,12 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
   ].join("\n");
   let text = "";
   try {
-    text = (await generateChannelPostText(prompt, systemInstruction, false)).slice(0, 900);
+    const generatedText = await generateChannelPostText(prompt, systemInstruction, false);
+    if (!isUsableChannelPost(generatedText)) {
+      console.warn("Channel text generator returned malformed content; using built-in channel content.");
+      throw new Error("CHANNEL_TEXT_VALIDATION_FAILED");
+    }
+    text = generatedText.trim().slice(0, 900);
   } catch (error) {
     console.warn("Channel text AI unavailable; using built-in channel content:", safeErrorText(error));
     text = buildOfflineChannelPost(postType, postsCount).slice(0, 900);
@@ -428,7 +444,7 @@ export async function generateChannelPost(postsCount: number, lastTopic: string 
   };
 }
 export async function sendGeneratedChannelPost(chatId: number, post: GeneratedChannelPost): Promise<void> {
-  const caption = formatTelegramPost((post.imageIsVector ? "🎨 Vector artwork\\n\\n" : "") + post.text);
+  const caption = formatTelegramPost((post.imageIsVector ? "🎨 Vector artwork\n\n" : "") + post.text);
   const mimeType = String(post.imageMimeType ?? "");
   if (post.image && ["image/png", "image/jpeg", "image/webp"].includes(mimeType)) {
     const filename = mimeType === "image/jpeg" ? "ak-develop-channel.jpg" : mimeType === "image/webp" ? "ak-develop-channel.webp" : "ak-develop-channel.png";
