@@ -1045,7 +1045,7 @@ bot.callbackQuery(/^admin:channel_remove:(-100\d+)$/, async (ctx) => {
   }
 });
 
-bot.callbackQuery(/^admin:channel_post_now:(-100\\d+)$/, async (ctx) => {
+bot.callbackQuery(/^admin:channel_post_now:(-100\d+)$/, async (ctx) => {
   await ctx.answerCallbackQuery();
   const language = await languageFor(ctx.from!.id);
   if (!isAdmin(ctx.from!.id)) return ctx.reply(t(language, "adminOnly"));
