@@ -1,9 +1,8 @@
-name: Scheduled AK DEVELOP channel posts
+name: Manual recovery for AK DEVELOP channel posts
 
 on:
-  schedule:
-    # Ethiopia time (UTC+3): 07:00, 12:00 and 19:00
-    - cron: "0 4,9,16 * * *"
+  # Scheduled runs are handled by Supabase pg_cron for minute-accurate EAT slots.
+  # Keep manual dispatch only as an emergency diagnostics/recovery path.
   workflow_dispatch:
 
 permissions:
