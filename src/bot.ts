@@ -13,7 +13,6 @@ import {
   removeBotChannel,
   markBotChannelPublished,
   createOrderRecord,
-  createPendingReferralReward,
   databaseReady,
   ensureCustomer,
   getCustomerLanguage,
@@ -59,7 +58,6 @@ const publicCommands = [
   { command: "language", description: "Change your language" },
   { command: "contact", description: "Contact AK DEVELOP" },
   { command: "support", description: "Get customer support" },
-  { command: "referrals", description: "Referral information" },
   { command: "cancel", description: "Cancel the current step" },
   { command: "faq", description: "Frequently asked questions" },
   { command: "about", description: "About AK DEVELOP" },
@@ -496,7 +494,8 @@ async function showAdminPanel(ctx: any, language: Language): Promise<void> {
       [{ text: language === "am" ? "🧩 አገልግሎትና ዋጋ" : "🧩 Services & prices", callback_data: "admin:services" }, { text: language === "am" ? "🏆 ፖርትፎሊዮ" : "🏆 Portfolio", callback_data: "admin:portfolio" }],
       [{ text: language === "am" ? "📊 የኤጀንሲ ዳሽቦርድ" : "📊 Agency dashboard", callback_data: "admin:dashboard", style: "success" }],
       [{ text: language === "am" ? "🔎 ደንበኛ ፈልግ" : "🔎 Find customer", callback_data: "admin:customer_search" }],
-      [{ text: language === "am" ? "⭐ የደንበኛ ግምገማ" : "⭐ Customer reviews", callback_data: "admin:reviews" }, { text: language === "am" ? "🎁 ሪፈራል" : "🎁 Referral rewards", callback_data: "admin:referrals" }],
+      [{ text: language === "am" ? "📣 ብሮድካስት" : "📣 Broadcast", callback_data: "admin:broadcast", style: "success" }],
+      [{ text: language === "am" ? "⭐ የደንበኛ ግምገማ" : "⭐ Customer reviews", callback_data: "admin:reviews" }],
       [{ text: language === "am" ? "📊 ሪፖርት" : "📊 Reports", callback_data: "admin:stats" }],
       [{ text: language === "am" ? "📣 የቻናል ፖስት አስተዳደር" : "📣 Channel publishing", callback_data: "admin:channels" }],
       [{ text: language === "am" ? "🏠 ዋና ምናሌ" : "🏠 Main menu", callback_data: "menu:home" }],
@@ -667,7 +666,6 @@ bot.command("assistant", async (ctx) => commandShortcut(ctx, "🤖 Start a conve
 bot.command("image", async (ctx) => commandShortcut(ctx, "🎨 Ask the AI assistant to create an image or visual explanation.", "menu:assistant"));
 bot.command("contact", async (ctx) => commandShortcut(ctx, "📞 Contact AK DEVELOP.", "menu:contact"));
 bot.command("support", async (ctx) => commandShortcut(ctx, "💬 Open AK DEVELOP support.", "menu:contact"));
-bot.command("referrals", async (ctx) => commandShortcut(ctx, "🎁 Open your referral dashboard.", "menu:referrals"));
 bot.command("faq", async (ctx) => ctx.reply(t(await languageFor(ctx.from!.id), "help")));
 bot.command("about", async (ctx) => ctx.reply("<b>✨ AK DEVELOP™</b>\\n<b>WE BUILD. WE IMPROVE. WE GROW.</b>\\n<code>WEB • APPS • TELEGRAM AUTOMATION</code>\\n\\n🌐 FULL PORTFOLIO: " + portfolioShowcaseLink, { parse_mode: "HTML" }));
 bot.command("packages", async (ctx) => sendWebsitePricing(ctx, await languageFor(ctx.from!.id)));
@@ -775,7 +773,7 @@ bot.callbackQuery("menu:portfolio", async (ctx) => {
     if (project.repository_url) links.push({ text: "💻 Source", url: String(project.repository_url) });
     if (links.length) rows.push(links);
   }
-  rows.push([{ text: language === "am" ? "📝 ፕሮጀክት ይዘዙ" : "📝 Start a project", callback_data: "menu:order", style: "success" }]);
+  rows.push([{ text: language === "am" ? "📝 ትዕዛዝ" : "📝 ORDER", callback_data: "menu:order", style: "success" }]);
   rows.push([{ text: language === "am" ? "🏠 ዋና ምናሌ" : "🏠 Main menu", callback_data: "menu:home" }]);
   const heading = language === "am"
     ? "<b>🏆 AK DEVELOP • ሁሉም ፕሮጀክቶች</b>\n<code>" + projects.length + " PROJECTS • COMPLETE SHOWCASE</code>\n\nየድረ-ገጾቹ ስም በቁልፎቹ ላይ ተቀምጧል።"
@@ -1178,8 +1176,6 @@ bot.callbackQuery(/^admin:(accept|progress|complete|reject):([0-9a-f-]{36})$/i, 
     const order = await changeOrderStatus(id, statusMap[action], ctx.from!.id);
     const completed = statusMap[action] === "completed";
     if (completed) {
-      try { await createPendingReferralReward(order.id); }
-      catch (rewardError) { console.error("Could not create pending referral reward:", safeErrorText(rewardError)); }
     }
     const message = `Your AK Develop order status is now: ${statusMap[action].replace("_", " ")}.\nReference: ${order.id}`;
     await bot.api.sendMessage(order.customer_telegram_id, message, completed ? {
