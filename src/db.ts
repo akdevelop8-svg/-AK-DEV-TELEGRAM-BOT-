@@ -1,5 +1,4 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { randomUUID } from "node:crypto";
 import { config, hasDatabase } from "./config.js";
 
 export type SessionState =
@@ -16,7 +15,8 @@ export type SessionState =
   | "agency_assistant"
   | "agency_review_comment"
   | "admin_customer_search"
-  | "admin_reward_amount";
+  | "admin_broadcast_content"
+  | "admin_broadcast_confirm";
 
 export interface BotSession {
   telegram_id: number;
@@ -415,135 +415,6 @@ export async function listOrderEvents(orderId: string): Promise<any[]> {
   return data ?? [];
 }
 
-export async function ensureReferralCode(telegramId: number): Promise<string> {
-  const supabase = db();
-  const { data, error } = await supabase.from("bot_customers")
-    .select("referral_code").eq("telegram_id", telegramId).maybeSingle();
-  if (error) throw error;
-  if (!data) throw new Error("Customer profile not found.");
-  if (data.referral_code) return String(data.referral_code);
-  const candidate = randomUUID().replace(/-/g, "").slice(0, 10).toUpperCase();
-  const { data: updated, error: updateError } = await supabase.from("bot_customers")
-    .update({ referral_code: candidate })
-    .eq("telegram_id", telegramId)
-    .is("referral_code", null)
-    .select("referral_code")
-    .maybeSingle();
-  if (updateError) throw updateError;
-  if (updated?.referral_code) return String(updated.referral_code);
-  const { data: latest, error: latestError } = await supabase.from("bot_customers")
-    .select("referral_code").eq("telegram_id", telegramId).single();
-  if (latestError) throw latestError;
-  if (!latest?.referral_code) throw new Error("Could not create referral code.");
-  return String(latest.referral_code);
-}
-
-export async function recordReferral(newCustomerId: number, referralCode: string): Promise<boolean> {
-  const supabase = db();
-  const code = referralCode.trim().toUpperCase();
-  if (!/^[A-Z0-9]{6,20}$/.test(code)) return false;
-  const { data: referrer, error: referrerError } = await supabase.from("bot_customers")
-    .select("telegram_id").eq("referral_code", code).maybeSingle();
-  if (referrerError) throw referrerError;
-  if (!referrer || Number(referrer.telegram_id) === newCustomerId) return false;
-  const { data: customer, error: customerError } = await supabase.from("bot_customers")
-    .select("referred_by,created_at").eq("telegram_id", newCustomerId).maybeSingle();
-  if (customerError) throw customerError;
-  if (!customer || customer.referred_by != null) return false;
-  const registeredAt = new Date(customer.created_at).getTime();
-  if (!Number.isFinite(registeredAt) || Date.now() - registeredAt > 24 * 60 * 60 * 1000) return false;
-  const { data: updated, error: updateError } = await supabase.from("bot_customers")
-    .update({ referred_by: Number(referrer.telegram_id) })
-    .eq("telegram_id", newCustomerId)
-    .is("referred_by", null)
-    .select("telegram_id")
-    .maybeSingle();
-  if (updateError) throw updateError;
-  return Boolean(updated);
-}
-
-export async function getReferralOverview(telegramId: number): Promise<{
-  referralCode: string;
-  referralCount: number;
-  pendingCount: number;
-  approvedCount: number;
-  approvedAmount: number;
-}> {
-  const referralCode = await ensureReferralCode(telegramId);
-  const supabase = db();
-  const [referrals, rewards] = await Promise.all([
-    supabase.from("bot_customers").select("telegram_id", { count: "exact", head: true }).eq("referred_by", telegramId),
-    supabase.from("referral_rewards").select("status,amount_etb").eq("referrer_telegram_id", telegramId),
-  ]);
-  if (referrals.error) throw referrals.error;
-  if (rewards.error) throw rewards.error;
-  const rewardRows = rewards.data ?? [];
-  return {
-    referralCode,
-    referralCount: referrals.count ?? 0,
-    pendingCount: rewardRows.filter((row: any) => row.status === "pending").length,
-    approvedCount: rewardRows.filter((row: any) => row.status === "approved").length,
-    approvedAmount: rewardRows.filter((row: any) => row.status === "approved")
-      .reduce((sum: number, row: any) => sum + Number(row.amount_etb ?? 0), 0),
-  };
-}
-
-export async function createPendingReferralReward(orderId: string): Promise<boolean> {
-  const supabase = db();
-  const { data: order, error: orderError } = await supabase.from("orders")
-    .select("id,customer_telegram_id,status")
-    .eq("id", orderId).maybeSingle();
-  if (orderError) throw orderError;
-  if (!order || order.status !== "completed") return false;
-  const { data: customer, error: customerError } = await supabase.from("bot_customers")
-    .select("referred_by").eq("telegram_id", order.customer_telegram_id).maybeSingle();
-  if (customerError) throw customerError;
-  if (!customer?.referred_by) return false;
-  const { error } = await supabase.from("referral_rewards").insert({
-    referrer_telegram_id: customer.referred_by,
-    referred_telegram_id: order.customer_telegram_id,
-    order_id: order.id,
-    status: "pending",
-  });
-  if (error?.code === "23505") return false;
-  if (error) throw error;
-  return true;
-}
-
-export async function listReferralRewards(): Promise<any[]> {
-  const { data, error } = await db().from("referral_rewards")
-    .select("id,referrer_telegram_id,referred_telegram_id,order_id,status,amount_etb,created_at")
-    .order("created_at", { ascending: false }).limit(30);
-  if (error) throw error;
-  return data ?? [];
-}
-
-export async function setReferralRewardStatus(
-  rewardId: string,
-  status: "approved" | "rejected",
-  amountEtb: number | null,
-  adminTelegramId: number,
-): Promise<any> {
-  if (status === "approved" && (!amountEtb || !Number.isFinite(amountEtb) || amountEtb <= 0)) {
-    throw new Error("A positive reward amount is required.");
-  }
-  const { data, error } = await db().from("referral_rewards")
-    .update({
-      status,
-      amount_etb: status === "approved" ? amountEtb : null,
-      reviewed_by: adminTelegramId,
-      reviewed_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", rewardId)
-    .eq("status", "pending")
-    .select("*")
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) throw new Error("This reward is no longer pending.");
-  return data;
-}
-
 export async function getCustomerReview(orderId: string, telegramId: number): Promise<any | null> {
   const { data, error } = await db().from("customer_reviews")
     .select("id,rating,comment,visible,created_at")
@@ -592,22 +463,27 @@ export async function setCustomerReviewVisibility(reviewId: string, visible: boo
   if (error) throw error;
 }
 
-export async function getCustomerSummary(search: string): Promise<any | null> {
-  const value = search.trim().replace(/^@/, "");
-  const supabase = db();
-  let query = supabase.from("bot_customers")
-    .select("telegram_id,first_name,last_name,username,language,phone,created_at,last_seen_at,referred_by,referral_code");
-  if (/^\d{4,20}$/.test(value)) query = query.eq("telegram_id", Number(value));
-  else if (/^[A-Za-z0-9_]{5,32}$/.test(value)) query = query.ilike("username", value);
-  else return null;
-  const { data, error } = await query.maybeSingle();
-  if (error) throw error;
-  if (!data) return null;
-  const orders = await listCustomerOrders(Number(data.telegram_id));
-  return { ...data, orders };
+export async function listBroadcastRecipients(): Promise<number[]> {
+  const pageSize = 500;
+  const recipients: number[] = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await db()
+      .from("bot_customers")
+      .select("telegram_id")
+      .order("telegram_id", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    const rows = data ?? [];
+    for (const row of rows) {
+      const telegramId = Number(row.telegram_id);
+      if (Number.isSafeInteger(telegramId) && telegramId > 0) recipients.push(telegramId);
+    }
+    if (rows.length < pageSize) break;
+  }
+  return [...new Set(recipients)];
 }
 
-export async function getAdvancedAgencyStats(): Promise<{
+export asexport async function getAdvancedAgencyStats(): Promise<{
   customers: number;
   orders: number;
   received: number;
@@ -615,29 +491,20 @@ export async function getAdvancedAgencyStats(): Promise<{
   completed: number;
   reviews: number;
   averageRating: number;
-  referrals: number;
-  pendingRewards: number;
-  approvedRewardsAmount: number;
   activeChannels: number;
   channelPosts: number;
 }> {
   const supabase = db();
-  const [
-    customers, orders, received, inProgress, completed, reviews, referrals,
-    pendingRewards, approvedRewards, channels,
-  ] = await Promise.all([
+  const [customers, orders, received, inProgress, completed, reviews, channels] = await Promise.all([
     supabase.from("bot_customers").select("telegram_id", { count: "exact", head: true }),
     supabase.from("orders").select("id", { count: "exact", head: true }),
     supabase.from("orders").select("id", { count: "exact", head: true }).eq("status", "received"),
     supabase.from("orders").select("id", { count: "exact", head: true }).eq("status", "in_progress"),
     supabase.from("orders").select("id", { count: "exact", head: true }).eq("status", "completed"),
     supabase.from("customer_reviews").select("rating"),
-    supabase.from("bot_customers").select("telegram_id", { count: "exact", head: true }).not("referred_by", "is", null),
-    supabase.from("referral_rewards").select("id", { count: "exact", head: true }).eq("status", "pending"),
-    supabase.from("referral_rewards").select("amount_etb").eq("status", "approved"),
     supabase.from("bot_channels").select("enabled,posts_count"),
   ]);
-  for (const result of [customers, orders, received, inProgress, completed, reviews, referrals, pendingRewards, approvedRewards, channels]) {
+  for (const result of [customers, orders, received, inProgress, completed, reviews, channels]) {
     if (result.error) throw result.error;
   }
   const ratings = (reviews.data ?? []).map((row: any) => Number(row.rating)).filter((value: number) => value >= 1 && value <= 5);
@@ -650,38 +517,7 @@ export async function getAdvancedAgencyStats(): Promise<{
     completed: completed.count ?? 0,
     reviews: ratings.length,
     averageRating: ratings.length ? ratings.reduce((sum: number, value: number) => sum + value, 0) / ratings.length : 0,
-    referrals: referrals.count ?? 0,
-    pendingRewards: pendingRewards.count ?? 0,
-    approvedRewardsAmount: (approvedRewards.data ?? []).reduce((sum: number, row: any) => sum + Number(row.amount_etb ?? 0), 0),
     activeChannels: channelRows.filter((row: any) => row.enabled).length,
     channelPosts: channelRows.reduce((sum: number, row: any) => sum + Number(row.posts_count ?? 0), 0),
   };
-}
-
-
-export async function consumeAiGenerationQuota(
-  telegramId: number,
-  kind: "bot_builds" | "image_generations",
-  dailyLimit: number,
-): Promise<boolean> {
-  const { data, error } = await db().rpc("consume_ai_generation_quota", {
-    p_telegram_id: telegramId,
-    p_kind: kind,
-    p_daily_limit: dailyLimit,
-  });
-  if (error) throw error;
-  return data === true;
-}
-
-
-/** Restores one reserved daily generation when the AI operation fails before delivery. */
-export async function releaseAiGenerationQuota(
-  telegramId: number,
-  kind: "bot_builds" | "image_generations",
-): Promise<void> {
-  const { error } = await db().rpc("release_ai_generation_quota", {
-    p_telegram_id: telegramId,
-    p_kind: kind,
-  });
-  if (error) throw error;
 }
