@@ -483,6 +483,21 @@ export async function listBroadcastRecipients(): Promise<number[]> {
   return [...new Set(recipients)];
 }
 
+export async function getCustomerSummary(search: string): Promise<any | null> {
+  const value = search.trim().replace(/^@/, "");
+  const supabase = db();
+  let query = supabase.from("bot_customers")
+    .select("telegram_id,first_name,last_name,username,language,phone,created_at,last_seen_at");
+  if (/^\d{4,20}$/.test(value)) query = query.eq("telegram_id", Number(value));
+  else if (/^[A-Za-z0-9_]{5,32}$/.test(value)) query = query.ilike("username", value);
+  else return null;
+  const { data, error } = await query.maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  const orders = await listCustomerOrders(Number(data.telegram_id));
+  return { ...data, orders };
+}
+
 export async function getAdvancedAgencyStats(): Promise<{
   customers: number;
   orders: number;
@@ -520,4 +535,31 @@ export async function getAdvancedAgencyStats(): Promise<{
     activeChannels: channelRows.filter((row: any) => row.enabled).length,
     channelPosts: channelRows.reduce((sum: number, row: any) => sum + Number(row.posts_count ?? 0), 0),
   };
+}
+
+export async function consumeAiGenerationQuota(
+  telegramId: number,
+  kind: "bot_builds" | "image_generations",
+  dailyLimit: number,
+): Promise<boolean> {
+  const { data, error } = await db().rpc("consume_ai_generation_quota", {
+    p_telegram_id: telegramId,
+    p_kind: kind,
+    p_daily_limit: dailyLimit,
+  });
+  if (error) throw error;
+  return data === true;
+}
+
+
+/** Restores one reserved daily generation when the AI operation fails before delivery. */
+export async function releaseAiGenerationQuota(
+  telegramId: number,
+  kind: "bot_builds" | "image_generations",
+): Promise<void> {
+  const { error } = await db().rpc("release_ai_generation_quota", {
+    p_telegram_id: telegramId,
+    p_kind: kind,
+  });
+  if (error) throw error;
 }
