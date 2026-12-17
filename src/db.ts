@@ -483,7 +483,7 @@ export async function listBroadcastRecipients(): Promise<number[]> {
   return [...new Set(recipients)];
 }
 
-export asexport async function getAdvancedAgencyStats(): Promise<{
+export async function getAdvancedAgencyStats(): Promise<{
   customers: number;
   orders: number;
   received: number;
