@@ -3,8 +3,8 @@ import sharp from "sharp";
 import {
   clearSession, consumeAiGenerationQuota, releaseAiGenerationQuota, createCustomerReview, databaseReady, ensureCustomer, getAdvancedAgencyStats,
  getCustomerReview, getCustomerSummary, getCustomerLanguage, getOrder,
-  getReferralOverview, getSession, listCustomerOrders, listOrderEvents, listRecentReviews,
-  listReferralRewards, recordReferral, setCustomerReviewVisibility, setReferralRewardStatus, setSession,
+  getSession, listBroadcastRecipients, listCustomerOrders, listOrderEvents, listRecentReviews,
+  setCustomerReviewVisibility, setSession,
 } from "./db.js";
 import { config } from "./config.js";
 import { generateGeminiImage, generateGeminiText } from "./gemini.js";
@@ -110,45 +110,6 @@ async function showEstimate(ctx: any): Promise<void> {
     ? "🧮 የዋጋ ግምት\nየድረ-ገጽ ፓኬጅ ሲመርጡ የታተመውን ቋሚ ዋጋ ያሳያል። የTelegram Bot ዋጋ በባህሪያቱ መሠረት በብጁ ይጠቀሳል።"
     : "🧮 SMART PRICE ESTIMATOR\nChoose a website package to see its published fixed price. Telegram bot projects receive a custom quote based on scope.",
     { reply_markup: markup(...rows) });
-}
-
-async function showReferralDashboard(ctx: any, bot: any): Promise<void> {
-  const language = await languageFor(ctx.from.id);
-  if (!databaseReady()) return ctx.reply("Referral tracking is temporarily unavailable.");
-  try {
-    const overview = await getReferralOverview(ctx.from.id);
-    const me = await bot.api.getMe();
-    const link = me.username ? "https://t.me/" + me.username + "?start=ref_" + overview.referralCode : "";
-    const message = [
-      "🎁 AK DEVELOP REFERRAL PROGRAM",
-      "",
-      "Your invite code: " + overview.referralCode,
-      link ? "Your personal link:\n" + link : "",
-      "",
-      "Successful referrals: " + overview.referralCount,
-      "Pending reward reviews: " + overview.pendingCount,
-      "Approved rewards: " + overview.approvedCount,
-      "Approved reward total: " + overview.approvedAmount.toLocaleString("en-US") + " ETB",
-      "",
-      "A referral reward becomes eligible after the referred customer's order is completed. AK DEVELOP reviews and records the reward manually; the bot does not transfer money automatically.",
-    ].filter(Boolean).join("\n");
-    const rows: any[][] = [];
-    if (link) rows.push([{ text: "📤 Share my invite link", url: "https://t.me/share/url?url=" + encodeURIComponent(link) + "&text=" + encodeURIComponent("Build your next project with AK DEVELOP!") }]);
-    rows.push([{ text: "🏠 Main menu", callback_data: "menu:home" }]);
-    await ctx.reply(language === "am"
-      ? message.replace("AK DEVELOP REFERRAL PROGRAM", "🎁 AK DEVELOP • የሪፈራል ፕሮግራም")
-        .replace("Your invite code:", "የግብዣ ኮድዎ:")
-        .replace("Your personal link:", "የግል ሊንክዎ:")
-        .replace("Successful referrals:", "ያመጧቸው ደንበኞች:")
-        .replace("Pending reward reviews:", "ገምገማ የሚጠብቁ ሽልማቶች:")
-        .replace("Approved rewards:", "የተፈቀዱ ሽልማቶች:")
-        .replace("Approved reward total:", "ጠቅላላ የተፈቀደ ሽልማት:")
-      : message,
-      { reply_markup: markup(...rows) });
-  } catch (error) {
-    console.error("Referral dashboard failed:", safeErrorText(error));
-    await ctx.reply("Could not load referral information. Please try again.");
-  }
 }
 
 type AssistantHistoryItem = { role: "customer" | "assistant"; text: string };
@@ -381,9 +342,6 @@ async function showAdminDashboard(ctx: any): Promise<void> {
       "",
       "Customer reviews: " + stats.reviews,
       "Average rating: " + (stats.reviews ? stats.averageRating.toFixed(1) + " / 5" : "No ratings yet"),
-      "Tracked referrals: " + stats.referrals,
-      "Pending referral rewards: " + stats.pendingRewards,
-      "Approved reward records: " + stats.approvedRewardsAmount.toLocaleString("en-US") + " ETB",
       "",
       "Active channels: " + stats.activeChannels,
       "Published channel posts: " + stats.channelPosts,
@@ -392,7 +350,7 @@ async function showAdminDashboard(ctx: any): Promise<void> {
     ].join("\n");
     await ctx.reply(text, { reply_markup: markup(
       [{ text: "🔎 Find customer", callback_data: "admin:customer_search" }],
-      [{ text: "⭐ Review manager", callback_data: "admin:reviews" }, { text: "🎁 Referral rewards", callback_data: "admin:referrals" }],
+      [{ text: "⭐ Review manager", callback_data: "admin:reviews" }],
       [{ text: "📥 Recent orders", callback_data: "admin:orders" }],
       [{ text: "📣 Channel automation", callback_data: "admin:channels" }],
       [{ text: "⬅ Admin panel", callback_data: "admin:panel" }],
@@ -431,39 +389,6 @@ async function showAdminReviews(ctx: any): Promise<void> {
   }
 }
 
-async function showAdminReferrals(ctx: any): Promise<void> {
-  if (!isAdmin(ctx.from.id)) return ctx.reply("Admin access only.");
-  try {
-    const rewards = (await listReferralRewards()).slice(0, 10);
-    if (!rewards.length) return ctx.reply("🎁 No referral rewards are waiting for review.", {
-      reply_markup: markup([{ text: "⬅ Dashboard", callback_data: "admin:dashboard" }]),
-    });
-    const summary = rewards.map((reward: any, index: number) => [
-      (index + 1) + ". 🎁 " + reward.status.toUpperCase(),
-      "Referrer: " + reward.referrer_telegram_id,
-      "Referred customer: " + reward.referred_telegram_id,
-      "Completed order: " + String(reward.order_id).slice(0, 8),
-      reward.amount_etb != null ? "Recorded amount: " + Number(reward.amount_etb).toLocaleString("en-US") + " ETB" : "Amount: not set",
-    ].join("\n"));
-    const rows: any[][] = [];
-    for (const reward of rewards) {
-      if (reward.status === "pending") {
-        rows.push([
-          { text: "✅ Approve " + String(reward.order_id).slice(0, 6), callback_data: "admin:reward_approve:" + reward.id, style: "success" },
-          { text: "✖ Reject", callback_data: "admin:reward_reject:" + reward.id, style: "danger" },
-        ]);
-      }
-    }
-    rows.push([{ text: "⬅ Dashboard", callback_data: "admin:dashboard", style: "primary" }]);
-    await ctx.reply(("🎁 REFERRAL REWARDS\n\n" + summary.join("\n\n")).slice(0, 3900), {
-      reply_markup: markup(...rows),
-    });
-  } catch (error) {
-    console.error("Referral manager failed:", safeErrorText(error));
-    await ctx.reply("Could not load referral rewards.");
-  }
-}
-
 export function registerAgencyFeatures(bot: any): void {
   bot.use(async (ctx: any, next: () => Promise<void>) => {
     const user = ctx.from;
@@ -475,14 +400,8 @@ export function registerAgencyFeatures(bot: any): void {
         try {
           await ensureCustomer(user);
           await clearSession(user.id);
-          const payload = text.split(/\s+/)[1] || "";
-          const referralMatch = payload.match(/^ref_([A-Za-z0-9]{6,20})$/i);
-          if (referralMatch) {
-            const linked = await recordReferral(user.id, referralMatch[1]);
-            if (linked) console.info("Referral attributed for Telegram customer", user.id);
-          }
         } catch (error) {
-          console.error("Referral start handling failed:", safeErrorText(error));
+          console.error("Customer start handling failed:", safeErrorText(error));
         }
       }
       return next();
@@ -496,6 +415,51 @@ export function registerAgencyFeatures(bot: any): void {
       return;
     }
 
+    if (isAdmin(user.id) && databaseReady() && (text || ctx.message?.photo || ctx.message?.document)) {
+      let pendingBroadcast: any = null;
+      try { pendingBroadcast = await getSession(user.id); }
+      catch (error) { console.error("Broadcast session lookup failed:", safeErrorText(error)); }
+      if (pendingBroadcast?.state === "admin_broadcast_content") {
+        const photoSizes = Array.isArray(ctx.message?.photo) ? ctx.message.photo : [];
+        const photoFileId = photoSizes.length ? String(photoSizes[photoSizes.length - 1]?.file_id ?? "") : "";
+        const document = ctx.message?.document;
+        const imageDocumentFileId = String(document?.mime_type ?? "").startsWith("image/") ? String(document?.file_id ?? "") : "";
+        const imageFileId = photoFileId || imageDocumentFileId;
+        if (document && !imageFileId) {
+          await ctx.reply("Please send a text message, a photo, or an image file.");
+          return;
+        }
+        const broadcastText = imageFileId ? String(ctx.message?.caption ?? "").trim() : text;
+        if (!imageFileId && !broadcastText) {
+          await ctx.reply("Send a text message or attach an image. An image caption is optional.");
+          return;
+        }
+        if (imageFileId && broadcastText.length > 1024) {
+          await ctx.reply("The image caption is too long. Please resend it with a caption under 1,024 characters.");
+          return;
+        }
+        if (!imageFileId && broadcastText.length > 3900) {
+          await ctx.reply("The message is too long. Please keep a text broadcast under 3,900 characters.");
+          return;
+        }
+        try {
+          const recipientCount = (await listBroadcastRecipients()).length;
+          await setSession(user.id, "admin_broadcast_confirm", { image_file_id: imageFileId || null, text: broadcastText });
+          if (imageFileId) await ctx.replyWithPhoto(imageFileId, { caption: broadcastText || undefined });
+          else await ctx.reply("📣 BROADCAST PREVIEW\n\n" + broadcastText);
+          await ctx.reply("This content is ready to send to " + recipientCount + " registered customers. Send it now?", {
+            reply_markup: markup(
+              [{ text: "✅ Send to all customers", callback_data: "admin:broadcast_send" }],
+              [{ text: "✖ Cancel broadcast", callback_data: "admin:broadcast_cancel" }],
+            ),
+          });
+        } catch (error) {
+          console.error("Broadcast preview preparation failed:", safeErrorText(error));
+          await ctx.reply("Could not prepare the broadcast preview. Please try again.");
+        }
+        return;
+      }
+    }
     if (text && !text.startsWith("/") && databaseReady()) {
       let session: any = null;
       try { session = await getSession(user.id); }
@@ -670,7 +634,6 @@ export function registerAgencyFeatures(bot: any): void {
             "Language: " + customer.language,
             "Joined: " + String(customer.created_at).slice(0, 10),
             "Last seen: " + String(customer.last_seen_at).slice(0, 16).replace("T", " "),
-            "Referred by: " + (customer.referred_by ?? "No referral"),
             "Orders: " + customer.orders.length,
             ...customer.orders.slice(0, 6).map((order: any) => "• " + order.service_slug + " / " + order.status + " / " + String(order.id).slice(0, 8)),
           ];
@@ -681,37 +644,7 @@ export function registerAgencyFeatures(bot: any): void {
         }
         return;
       }
-      if (session?.state === "admin_reward_amount") {
-        if (!isAdmin(user.id)) {
-          await clearSession(user.id);
-          return ctx.reply("Admin access only.");
-        }
-        const normalizedAmount = text.replace(/,/g, "");
-        const amount = Number(normalizedAmount);
-        if (!/^\d{1,9}(\.\d{1,2})?$/.test(normalizedAmount) || !Number.isFinite(amount) || amount <= 0) {
-          return ctx.reply("Enter a valid positive ETB amount, for example 250 or 250.50.");
-        }
-        try {
-          const reward = await setReferralRewardStatus(
-            String(session.payload.reward_id || ""), "approved", amount, user.id,
-          );
-          await clearSession(user.id);
-          try {
-            await bot.api.sendMessage(
-              reward.referrer_telegram_id,
-              "🎁 AK DEVELOP has approved a referral reward of " + amount.toLocaleString("en-US") +
-              " ETB. This is a reward record; payment is arranged separately by the AK DEVELOP team.",
-            );
-          } catch (notifyError) {
-            console.error("Referrer reward notification failed:", safeErrorText(notifyError));
-          }
-          await ctx.reply("✅ Referral reward recorded as approved: " + amount.toLocaleString("en-US") + " ETB.");
-        } catch (error) {
-          console.error("Referral reward approval failed:", safeErrorText(error));
-          await ctx.reply("Could not approve this reward. It may no longer be pending.");
-        }
-        return;
-      }
+
     }
     return next();
   });
@@ -780,11 +713,6 @@ export function registerAgencyFeatures(bot: any): void {
       ? "🤖 AK DEVELOP AI Assistant\n\nማንኛውንም ጥያቄ ይጠይቁ — ቴክኖሎጂ፣ ፕሮግራሚንግ፣ ትምህርት፣ የንግድ ሀሳቦች፣ ጽሑፍ ማዘጋጀት፣ ችግር መፍታት ወይም የፕሮጀክት እቅድ። በደረጃና በምሳሌ አብራራለሁ። ለAK DEVELOP የፕሮጀክት ዋጋ ጥቅስ ORDER ይጠቀሙ።\n\nውይይቱን ለመቋረጥ /cancel ይጻፉ።"
       : "🤖 AK DEVELOP AI ASSISTANT\n\nAsk me anything — technology, programming, learning, business ideas, writing, troubleshooting, or planning a project. I can explain topics step by step and use examples. For an official AK DEVELOP project quote, use ORDER.\n\nType /cancel to end this assistant session.");
   });
-  bot.callbackQuery("menu:referrals", async (ctx: any) => {
-    await ctx.answerCallbackQuery();
-    await showReferralDashboard(ctx, bot);
-  });
-
   bot.callbackQuery(/^review:start:([0-9a-f-]{36})$/i, async (ctx: any) => {
     await ctx.answerCallbackQuery();
     try {
@@ -834,6 +762,67 @@ export function registerAgencyFeatures(bot: any): void {
     }
   });
 
+  bot.callbackQuery("admin:broadcast", async (ctx: any) => {
+    await ctx.answerCallbackQuery();
+    if (!isAdmin(ctx.from.id)) return ctx.reply("Admin access only.");
+    if (!databaseReady()) return ctx.reply("Broadcasting requires the database connection.");
+    try {
+      await clearSession(ctx.from.id);
+      await setSession(ctx.from.id, "admin_broadcast_content", {});
+      await ctx.reply("📣 BROADCAST\n\nSend a text message or attach a photo with an optional caption. You will preview it and confirm before it is sent.\n\nSend /cancel to stop.");
+    } catch (error) {
+      console.error("Broadcast setup failed:", safeErrorText(error));
+      await ctx.reply("Could not start the broadcast. Please try again.");
+    }
+  });
+
+  bot.callbackQuery("admin:broadcast_cancel", async (ctx: any) => {
+    await ctx.answerCallbackQuery();
+    if (!isAdmin(ctx.from.id)) return ctx.reply("Admin access only.");
+    try { await clearSession(ctx.from.id); } catch (error) { console.error("Broadcast cancellation failed:", safeErrorText(error)); }
+    await ctx.reply("Broadcast cancelled. Nothing was sent.");
+  });
+
+  bot.callbackQuery("admin:broadcast_send", async (ctx: any) => {
+    await ctx.answerCallbackQuery();
+    if (!isAdmin(ctx.from.id)) return ctx.reply("Admin access only.");
+    if (!databaseReady()) return ctx.reply("Broadcasting requires the database connection.");
+    try {
+      const session = await getSession(ctx.from.id);
+      if (!session || session.state !== "admin_broadcast_confirm") {
+        return ctx.reply("There is no broadcast waiting for confirmation. Start a new one from /admin.");
+      }
+      const imageFileId = String(session.payload.image_file_id ?? "");
+      const broadcastText = String(session.payload.text ?? "");
+      const recipients = await listBroadcastRecipients();
+      await clearSession(ctx.from.id);
+      if (!recipients.length) return ctx.reply("There are no registered customers to receive this broadcast.");
+      const statusMessage = await ctx.reply("📣 Sending broadcast to " + recipients.length + " registered customers…");
+      let delivered = 0;
+      let failed = 0;
+      for (let index = 0; index < recipients.length; index++) {
+        const recipientId = recipients[index];
+        try {
+          if (imageFileId) {
+            await bot.api.sendPhoto(recipientId, imageFileId, broadcastText ? { caption: broadcastText } : {});
+          } else {
+            await bot.api.sendMessage(recipientId, broadcastText);
+          }
+          delivered++;
+        } catch (error) {
+          failed++;
+          console.warn("Broadcast delivery failed for a Telegram customer:", safeErrorText(error));
+        }
+        if (index < recipients.length - 1) await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      const summary = "✅ BROADCAST COMPLETED\n\nDelivered: " + delivered + "\nFailed: " + failed + "\nTotal customers: " + recipients.length;
+      try { await bot.api.editMessageText(ctx.chat.id, statusMessage.message_id, summary); }
+      catch { await ctx.reply(summary); }
+    } catch (error) {
+      console.error("Broadcast send failed:", safeErrorText(error));
+      await ctx.reply("The broadcast could not be completed. Check runtime logs before retrying, because some customers may already have received it.");
+    }
+  });
   bot.callbackQuery("admin:dashboard", async (ctx: any) => {
     await ctx.answerCallbackQuery();
     await showAdminDashboard(ctx);
@@ -862,33 +851,5 @@ export function registerAgencyFeatures(bot: any): void {
       await ctx.reply("Could not update review visibility.");
     }
   });
-  bot.callbackQuery("admin:referrals", async (ctx: any) => {
-    await ctx.answerCallbackQuery();
-    await showAdminReferrals(ctx);
-  });
-  bot.callbackQuery(/^admin:reward_approve:([0-9a-f-]{36})$/i, async (ctx: any) => {
-    await ctx.answerCallbackQuery();
-    if (!isAdmin(ctx.from.id)) return ctx.reply("Admin access only.");
-    await setSession(ctx.from.id, "admin_reward_amount", { reward_id: ctx.match[1] });
-    await ctx.reply("Enter the approved referral reward amount in ETB (for example 250). This records the reward; it does not transfer money.");
-  });
-  bot.callbackQuery(/^admin:reward_reject:([0-9a-f-]{36})$/i, async (ctx: any) => {
-    await ctx.answerCallbackQuery();
-    if (!isAdmin(ctx.from.id)) return ctx.reply("Admin access only.");
-    try {
-      const rewards = await listReferralRewards();
-      const reward = rewards.find((item: any) => item.id === ctx.match[1]);
-      if (!reward || reward.status !== "pending") return ctx.reply("This reward is no longer pending.");
-      await setReferralRewardStatus(reward.id, "rejected", null, ctx.from.id);
-      try {
-        await bot.api.sendMessage(reward.referrer_telegram_id, "An AK DEVELOP referral reward request was reviewed and not approved.");
-      } catch (notifyError) {
-        console.error("Referral rejection notification failed:", safeErrorText(notifyError));
-      }
-      await ctx.reply("Referral reward marked as rejected.");
-    } catch (error) {
-      console.error("Referral reward rejection failed:", safeErrorText(error));
-      await ctx.reply("Could not reject this reward.");
-    }
-  });
+
 }
