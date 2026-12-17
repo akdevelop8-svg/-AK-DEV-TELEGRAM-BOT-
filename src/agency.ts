@@ -415,7 +415,7 @@ export function registerAgencyFeatures(bot: any): void {
       return;
     }
 
-    if (isAdmin(user.id) && databaseReady() && (text || ctx.message?.photo || ctx.message?.document)) {
+    if (isAdmin(user.id) && databaseReady() && ((text && !text.startsWith("/")) || ctx.message?.photo || ctx.message?.document)) {
       let pendingBroadcast: any = null;
       try { pendingBroadcast = await getSession(user.id); }
       catch (error) { console.error("Broadcast session lookup failed:", safeErrorText(error)); }
@@ -425,6 +425,7 @@ export function registerAgencyFeatures(bot: any): void {
         const document = ctx.message?.document;
         const imageDocumentFileId = String(document?.mime_type ?? "").startsWith("image/") ? String(document?.file_id ?? "") : "";
         const imageFileId = photoFileId || imageDocumentFileId;
+        const imageFileKind = photoFileId ? "photo" : imageDocumentFileId ? "document" : "";
         if (document && !imageFileId) {
           await ctx.reply("Please send a text message, a photo, or an image file.");
           return;
@@ -444,8 +445,9 @@ export function registerAgencyFeatures(bot: any): void {
         }
         try {
           const recipientCount = (await listBroadcastRecipients()).length;
-          await setSession(user.id, "admin_broadcast_confirm", { image_file_id: imageFileId || null, text: broadcastText });
-          if (imageFileId) await ctx.replyWithPhoto(imageFileId, { caption: broadcastText || undefined });
+          await setSession(user.id, "admin_broadcast_confirm", { image_file_id: imageFileId || null, image_file_kind: imageFileKind || null, text: broadcastText });
+          if (imageFileId && imageFileKind === "document") await ctx.replyWithDocument(imageFileId, { caption: broadcastText || undefined });
+          else if (imageFileId) await ctx.replyWithPhoto(imageFileId, { caption: broadcastText || undefined });
           else await ctx.reply("📣 BROADCAST PREVIEW\n\n" + broadcastText);
           await ctx.reply("This content is ready to send to " + recipientCount + " registered customers. Send it now?", {
             reply_markup: markup(
@@ -793,6 +795,7 @@ export function registerAgencyFeatures(bot: any): void {
         return ctx.reply("There is no broadcast waiting for confirmation. Start a new one from /admin.");
       }
       const imageFileId = String(session.payload.image_file_id ?? "");
+      const imageFileKind = String(session.payload.image_file_kind ?? "photo");
       const broadcastText = String(session.payload.text ?? "");
       const recipients = await listBroadcastRecipients();
       await clearSession(ctx.from.id);
@@ -803,7 +806,9 @@ export function registerAgencyFeatures(bot: any): void {
       for (let index = 0; index < recipients.length; index++) {
         const recipientId = recipients[index];
         try {
-          if (imageFileId) {
+          if (imageFileId && imageFileKind === "document") {
+            await bot.api.sendDocument(recipientId, imageFileId, broadcastText ? { caption: broadcastText } : {});
+          } else if (imageFileId) {
             await bot.api.sendPhoto(recipientId, imageFileId, broadcastText ? { caption: broadcastText } : {});
           } else {
             await bot.api.sendMessage(recipientId, broadcastText);
