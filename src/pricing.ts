@@ -13,7 +13,7 @@ export interface WebsitePackage {
 
 export const websitePackages: WebsitePackage[] = [
   {
-    id: "basic", name: "BASIC", price: 5500,
+    id: "basic", name: "BASIC", price: 6000,
     audienceEn: "Personal portfolios and quick online presence",
     audienceAm: "ለግል ፖርትፎሊዮዎች እና በፍጥነት በኢንተርኔት ላይ መታየት ለሚፈልጉ",
     featuresEn: ["Simple landing page", "Mobile-friendly design", "Contact form"],
@@ -37,7 +37,7 @@ export const websitePackages: WebsitePackage[] = [
     revisions: 3,
   },
   {
-    id: "premium", name: "PREMIUM", price: 15000,
+    id: "premium", name: "PREMIUM", price: 20000,
     audienceEn: "Companies needing tailored business tools",
     audienceAm: "ብጁ የንግድ መሣሪያዎችን ለሚፈልጉ ኩባንያዎች",
     featuresEn: ["Custom web app or advanced functionality", "Booking, membership, or client portal features", "Admin dashboard and content management", "Analytics and performance tracking", "Priority support for 1 to 3 months"],
@@ -45,7 +45,7 @@ export const websitePackages: WebsitePackage[] = [
     revisions: 4,
   },
   {
-    id: "elite", name: "ELITE", price: 20000,
+    id: "elite", name: "ELITE", price: 30000,
     audienceEn: "Growing e-commerce brands and larger organizations",
     audienceAm: "ለሚያድጉ E-commerce ብራንዶች እና ትላልቅ ድርጅቶች",
     featuresEn: ["Online store with payment integration", "Multi-language support", "Advanced security and backups", "CRM, email marketing and other API integrations", "Ongoing maintenance and dedicated support"],

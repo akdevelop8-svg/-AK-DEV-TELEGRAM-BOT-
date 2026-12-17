@@ -18,18 +18,14 @@ export const keyboard = (...rows: InlineButton[][]): InlineKeyboardMarkup => ({
 
 export const homeKeyboard = (_language: "am" | "en"): InlineKeyboardMarkup =>
   keyboard(
-    [{ text: "🚀 START A PROJECT", callback_data: "menu:order", style: "success" }],
+    [{ text: "📝 ORDER", callback_data: "menu:order", style: "success" }],
     [
-      { text: "🏆 OUR PROJECTS", callback_data: "menu:portfolio", style: "primary" },
+      { text: "🏆 PORTFOLIO", callback_data: "menu:portfolio", style: "primary" },
       { text: "💎 PRICING", callback_data: "menu:pricing", style: "danger" },
     ],
-    [
-      { text: "🤖 AI ASSISTANT", callback_data: "menu:assistant", style: "success" },
-      { text: "🎁 REFER & EARN", callback_data: "menu:referrals", style: "primary" },
-    ],
+    [{ text: "🤖 AI ASSISTANT", callback_data: "menu:assistant", style: "success" }],
     [{ text: "📞 CONTACT", callback_data: "menu:contact", style: "danger" }],
   );
-
 export const languageKeyboard = (): InlineKeyboardMarkup => keyboard(
   [{ text: "አማርኛ", callback_data: "lang:am", style: "primary" }, { text: "English", callback_data: "lang:en", style: "success" }],
 );

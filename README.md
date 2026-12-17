@@ -4,10 +4,10 @@ A polished Amharic/English Telegram bot for AK DEVELOP. It runs as a Telegram we
 
 ## Customer menu
 
-- `/start` sends the AK DEVELOP logo, welcome message and a prominent **ORDER** button, followed by **OUR JOB**, **PRICE** and **CONTACT**. Buttons use green, blue and red styles.
+- `/start` sends the AK DEVELOP logo, welcome message and a prominent **ORDER** button, followed by **PORTFOLIO**, **PRICING**, **AI ASSISTANT** and **CONTACT**.
 - **ORDER** lets a customer choose Website Development or Telegram Bot Development, then collects the project name, requirements, budget (for custom work), delivery timeframe and optional reference files. The request is saved in Supabase and sent to the configured admin.
-- **OUR JOB** shows visible portfolio projects together in one message. The primary AK DEVELOP website appears first; more work can be added any time from the private admin portfolio manager.
-- **PRICE** displays the five website packages: BASIC 5,500 ETB; GROWTH 8,500 ETB; PRO 11,500 ETB; PREMIUM 15,000 ETB; ELITE 20,000 ETB. Telegram bot development is quoted from the requested scope.
+- **PORTFOLIO** shows visible portfolio projects together in one message. The primary AK DEVELOP website appears first; more work can be added any time from the private admin portfolio manager.
+- **PRICING** displays the five website packages: BASIC 6,000 ETB; GROWTH 8,500 ETB; PRO 11,500 ETB; PREMIUM 20,000 ETB; ELITE 30,000 ETB. Telegram bot development is quoted from the requested scope.
 - **CONTACT** shows the business Telegram, email and phone details.
 - The bot removes its previous reply in the private conversation when it sends the next response, keeping the chat tidy.
 
@@ -17,14 +17,13 @@ A polished Amharic/English Telegram bot for AK DEVELOP. It runs as a Telegram we
 - **Smart estimator** shows the published website package prices and explains that Telegram bot projects receive a custom quote.
 - **AI assistant** answers customer questions using the configured Gemini model and verified package prices. It cannot approve orders, process payments or promise delivery dates.
 - **Customer reviews** are restricted to completed orders, one review per order, and can be moderated by admins.
-- **Referral rewards** use personal Telegram invite links. Attribution is first-touch; rewards become eligible after a referred customer's order is completed. Admins approve and record amounts manually; no automatic transfer is performed.
-- **Agency dashboard** shows customer, order, review, referral and channel-post metrics, with customer lookup.
+- **Agency dashboard** shows customer, order, review and channel-post metrics, with customer lookup.
 
 ## Private admin
 
 Send `/admin` in a private chat. The command is intentionally omitted from the public command menu and is protected by `ADMIN_TELEGRAM_IDS`.
 
-The admin panel includes order review, services/pricing, portfolio management, reports, the Advanced Agency Dashboard and channel publishing. The portfolio manager's **Add project** action can be used whenever a new project is ready; it accepts title, description, category, optional image URL, demo URL and video URL.
+The admin panel includes order review, services/pricing, portfolio management, reports, the Advanced Agency Dashboard, channel publishing and text/image broadcasts to registered customers. Broadcasts require explicit admin confirmation before sending. The portfolio manager's **Add project** action can be used whenever a new project is ready; it accepts title, description, category, optional image URL, demo URL and video URL.
 
 ## AI channel publishing (no group automation)
 
